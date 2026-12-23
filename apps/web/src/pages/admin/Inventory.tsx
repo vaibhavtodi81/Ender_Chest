@@ -18,6 +18,7 @@ type Component = {
   available: number
   borrowed: number
   damaged: number
+  otherUnavailable: number
   owned: number
   hasImage: boolean
 }
@@ -153,8 +154,8 @@ export default function Inventory() {
               <label>Storage<select disabled={form.trackingMode === 'CONSUMABLE'} value={form.trackingMode === 'CONSUMABLE' ? 'OPEN' : form.storageType} onChange={(event) => setForm({ ...form, storageType: event.target.value as ComponentForm['storageType'] })}><option value="OPEN">Open</option><option value="LOCKED">Locked</option></select></label>
             </div>
             <div className="admin-form-row">
-              <label>Initial stock<input min="0" type="number" value={form.initialStock} onChange={(event) => setForm({ ...form, initialStock: event.target.value })} /></label>
-              <label>Low stock threshold<input min="0" type="number" value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: event.target.value })} /></label>
+              <label>Available in stock<input min="0" type="number" value={form.initialStock} onChange={(event) => setForm({ ...form, initialStock: event.target.value })} /></label>
+              <label>Low stock alert limit<input min="0" type="number" value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: event.target.value })} /></label>
               {form.trackingMode === 'CONSUMABLE' && <label>Use estimate quantity<input min="1" required type="number" value={form.consumptionThreshold} onChange={(event) => setForm({ ...form, consumptionThreshold: event.target.value })} /></label>}
             </div>
             <button className="admin-button primary" disabled={!form.categoryId} type="submit">Add component</button>
@@ -165,7 +166,7 @@ export default function Inventory() {
       <section className="admin-card admin-inventory-list">
         <div className="admin-section-heading"><div><h2>Components</h2><p className="admin-muted">Current balances and catalog details.</p></div><span className="admin-pill">{components.length} total</span></div>
         {components.length === 0 ? <p className="admin-muted">No components yet. Add a category and your first component above.</p> :
-          <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Component</th><th>Type</th><th>Available</th><th>Borrowed</th><th>Damaged</th><th>Owned</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+          <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Component</th><th>Type</th><th>Available</th><th>Borrowed</th><th>Damaged</th><th>Used</th><th>Owned</th><th>Status</th><th>Actions</th></tr></thead><tbody>
             {components.map((component) => <InventoryRow categories={categories} key={component.id} component={component} onToggle={() => void updateActive(component)} onChanged={load} onError={setError} onMessage={setMessage} />)}
           </tbody></table></div>}
       </section>
@@ -323,9 +324,9 @@ function InventoryRow({ categories, component, onToggle, onChanged, onError, onM
     : null
 
   return <tr>
-    <td><strong>{component.name}</strong><span className="admin-cell-subtitle">{component.categoryName} · {component.location || 'No location'}</span>{estimate !== null && <span className="admin-pill admin-estimate">≈ {estimate} use{estimate === 1 ? '' : 's'} estimated</span>}</td>
+    <td><strong>{component.name}</strong><span className="admin-cell-subtitle">{component.categoryName} · {component.location || 'No location'} · {component.unit}</span>{estimate !== null && <span className="admin-pill admin-estimate">≈ {estimate} use{estimate === 1 ? '' : 's'} estimated</span>}</td>
     <td>{component.trackingMode}<span className="admin-cell-subtitle">{component.storageType}</span></td>
-    <td>{component.available} {component.unit}</td><td>{component.borrowed}</td><td>{component.damaged}</td><td>{component.owned}</td>
+    <td><strong>{component.available}</strong><span className="admin-cell-subtitle">Alert ≤ {component.lowStockThreshold}</span></td><td>{component.borrowed}</td><td>{component.damaged}</td><td>{component.otherUnavailable}</td><td>{component.owned}</td>
     <td><span className={component.active ? 'admin-pill' : 'admin-pill warning'}>{component.active ? 'Active' : 'Inactive'}</span></td>
     <td><div className="admin-row-actions">
       <button className="admin-button compact-admin-button" type="button" onClick={onToggle}>{component.active ? 'Deactivate' : 'Activate'}</button>

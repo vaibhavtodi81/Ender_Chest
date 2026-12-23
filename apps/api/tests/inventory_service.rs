@@ -370,3 +370,47 @@ async fn concurrent_retries_with_the_same_idempotency_key_write_once() {
     assert_eq!(movement_count, 1);
     app.cleanup().await.unwrap();
 }
+
+#[tokio::test]
+async fn creating_component_with_initial_stock_sets_available_balance_and_journal() {
+    let app = common::spawn_test_app().await;
+    let admin_cookie = app.login_seeded_admin().await;
+    let category = app
+        .post_with_cookie(
+            "/api/admin/categories",
+            json!({ "name": "Motors" }),
+            Some(&admin_cookie),
+        )
+        .await;
+    let category_id = category.json()["id"].as_str().unwrap().to_owned();
+
+    let created = app
+        .post_with_cookie(
+            "/api/admin/components",
+            json!({
+                "categoryId": category_id,
+                "name": "NEMA 17 Stepper",
+                "unit": "pieces",
+                "trackingMode": "RETURNABLE",
+                "storageType": "OPEN",
+                "lowStockThreshold": 2,
+                "initialStock": 6
+            }),
+            Some(&admin_cookie),
+        )
+        .await;
+    assert_eq!(created.status(), 201, "{:?}", created.json());
+    assert_eq!(created.json()["available"], 6);
+    assert_eq!(created.json()["owned"], 6);
+
+    let component_id = uuid::Uuid::parse_str(created.json()["id"].as_str().unwrap()).unwrap();
+    let movement_type: String = sqlx::query_scalar(
+        "SELECT movement_type::text FROM stock_movements WHERE component_id = $1",
+    )
+    .bind(component_id)
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(movement_type, "RECEIVE");
+    app.cleanup().await.unwrap();
+}

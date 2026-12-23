@@ -45,6 +45,7 @@ struct ComponentCreateBody {
     storage_type: String,
     low_stock_threshold: Option<i32>,
     consumption_threshold: Option<i32>,
+    initial_stock: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -286,6 +287,10 @@ async fn create_component(
     let unit = validate_name(&body.unit, "Unit", 40)?;
     let description = body.description.unwrap_or_default().trim().to_owned();
     let location = body.location.unwrap_or_default().trim().to_owned();
+    let initial_stock = body.initial_stock.unwrap_or(0);
+    if initial_stock < 0 {
+        return Err(validation("Initial stock cannot be negative"));
+    }
     validate_component_fields(
         &body.tracking_mode,
         &body.storage_type,
@@ -321,11 +326,28 @@ async fn create_component(
     .execute(&mut *tx)
     .await
     .map_err(db_or_conflict)?;
-    sqlx::query("INSERT INTO inventory_balances (component_id) VALUES ($1)")
+    sqlx::query(
+        "INSERT INTO inventory_balances (component_id, available, owned) VALUES ($1, $2, $2)",
+    )
+    .bind(component_id)
+    .bind(initial_stock)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if initial_stock > 0 {
+        sqlx::query(
+            "INSERT INTO stock_movements (id, component_id, movement_type, available_delta, \
+             borrowed_delta, damaged_delta, other_unavailable_delta, owned_delta, actor_type, actor_id, reason) \
+             VALUES ($1, $2, 'RECEIVE'::movement_type, $3, 0, 0, 0, $3, 'ADMIN', $4, 'Initial stock')",
+        )
+        .bind(Uuid::new_v4())
         .bind(component_id)
+        .bind(initial_stock)
+        .bind(actor.user_id.to_string())
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+    }
     write_admin_audit(
         &mut tx,
         actor.user_id,
@@ -351,11 +373,11 @@ async fn create_component(
             "lowStockThreshold": body.low_stock_threshold.unwrap_or(0),
             "consumptionThreshold": body.consumption_threshold,
             "active": true,
-            "available": 0,
+            "available": initial_stock,
             "borrowed": 0,
             "damaged": 0,
             "otherUnavailable": 0,
-            "owned": 0,
+            "owned": initial_stock,
         })),
     ))
 }

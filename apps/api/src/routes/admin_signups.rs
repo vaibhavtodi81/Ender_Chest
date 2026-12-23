@@ -118,15 +118,21 @@ async fn approve(
         ));
     }
     let mut tx = state.pool.begin().await.map_err(db_error)?;
-    let signup: Option<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
-        "SELECT email, pending_name, pending_student_id, account_status::text \
-         FROM user_accounts WHERE id = $1 FOR UPDATE",
+    let signup: Option<(
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT email, pending_name, pending_student_id, account_status::text, google_sub \
+             FROM user_accounts WHERE id = $1 FOR UPDATE",
     )
     .bind(user_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_error)?;
-    let Some((email, pending_name, pending_student_id, status)) = signup else {
+    let Some((email, pending_name, pending_student_id, status, google_sub)) = signup else {
         return Err(not_found("Signup not found"));
     };
     if status != "PENDING_APPROVAL" {
@@ -247,26 +253,30 @@ async fn approve(
     tx.commit().await.map_err(db_error)?;
     invalidate_overview(&state).await?;
 
-    let email_sent = state
-        .mailer
-        .send(EmailMessage {
-            from: (!state.config.welcome_email_from.is_empty())
-                .then(|| state.config.welcome_email_from.clone()),
-            to: email,
-            subject: "Your NewtonBotics membership is approved".into(),
-            text: "Your NewtonBotics account is active. Sign in to browse the lab inventory."
-                .into(),
-            html: crate::email_templates::render_email_html(
-                "MEMBERSHIP APPROVED",
-                "Welcome to NewtonBotics Lab",
-                "<p style=\"margin:0;\">Your NewtonBotics account is now active. You can sign in to browse the lab inventory, check out open-shelf parts, and request locked components.</p>",
-                Some(("Open NewtonBotics", &state.config.app_base_url)),
-                "NewtonBotics Robotics Lab · Inventory System",
-            ),
-        })
-        .await
-        .map_err(|error| tracing::error!(%error, "approval email could not be delivered"))
-        .is_ok();
+    let email_sent = if google_sub.is_some() {
+        false
+    } else {
+        state
+            .mailer
+            .send(EmailMessage {
+                from: (!state.config.welcome_email_from.is_empty())
+                    .then(|| state.config.welcome_email_from.clone()),
+                to: email,
+                subject: "Your NewtonBotics membership is approved".into(),
+                text: "Your NewtonBotics account is active. Sign in to browse the lab inventory."
+                    .into(),
+                html: crate::email_templates::render_email_html(
+                    "MEMBERSHIP APPROVED",
+                    "Welcome to NewtonBotics Lab",
+                    "<p style=\"margin:0;\">Your NewtonBotics account is now active. You can sign in to browse the lab inventory, check out open-shelf parts, and request locked components.</p>",
+                    Some(("Open NewtonBotics", &state.config.app_base_url)),
+                    "NewtonBotics Robotics Lab · Inventory System",
+                ),
+            })
+            .await
+            .map_err(|error| tracing::error!(%error, "approval email could not be delivered"))
+            .is_ok()
+    };
     Ok(Json(json!({
         "accountStatus": "ACTIVE",
         "memberId": member_id,

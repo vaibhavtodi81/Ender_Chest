@@ -109,7 +109,7 @@ async fn onboarding_reject_resubmit_and_approve_as_new_member() {
     .await
     .unwrap();
     assert_eq!(audit_count, 2);
-    assert_eq!(app.mailer.messages().await.len(), 2);
+    assert_eq!(app.mailer.messages().await.len(), 1);
     let newly_active = app
         .post_with_cookie(
             "/api/auth/change-password",
@@ -201,5 +201,33 @@ async fn linking_requires_admin_choice_matching_active_unlinked_member() {
         member_email.as_deref(),
         Some("desk-member@nst.rishihood.edu.in")
     );
+    app.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+async fn approving_google_oauth_signup_skips_confirmation_email() {
+    let app = common::spawn_test_app().await;
+    let user_id = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO user_accounts (id, email, email_verified, google_sub, name, role, account_status, pending_name, pending_student_id) \
+         VALUES ($1, 'google-user@nst.rishihood.edu.in', true, 'google-sub-123', 'Google User', 'MEMBER', 'PENDING_APPROVAL', 'Google User', '2026G001')",
+    )
+    .bind(user_id)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let admin_cookie = app.login_seeded_admin().await;
+    let approved = app
+        .post_with_cookie(
+            &format!("/api/admin/signups/{user_id}/approve"),
+            json!({ "mode": "create_new" }),
+            Some(&admin_cookie),
+        )
+        .await;
+    assert_eq!(approved.status(), 200, "{:?}", approved.json());
+    assert_eq!(approved.json()["accountStatus"], "ACTIVE");
+    assert_eq!(approved.json()["emailSent"], false);
+    assert!(app.mailer.messages().await.is_empty());
     app.cleanup().await.unwrap();
 }

@@ -29,6 +29,7 @@ type ComponentForm = {
   storageType: 'OPEN' | 'LOCKED'
   lowStockThreshold: string
   consumptionThreshold: string
+  initialStock: string
 }
 type StockBucket = 'available' | 'damaged' | 'other_unavailable'
 type StockMode = 'RECLASSIFY' | 'COUNT_CORRECTION'
@@ -41,7 +42,7 @@ const stockBuckets: Array<{ value: StockBucket; label: string }> = [
 
 const emptyComponent: ComponentForm = {
   categoryId: '', name: '', unit: 'pieces', trackingMode: 'RETURNABLE', storageType: 'OPEN',
-  lowStockThreshold: '0', consumptionThreshold: '',
+  lowStockThreshold: '0', consumptionThreshold: '', initialStock: '0',
 }
 
 export default function Inventory() {
@@ -98,6 +99,7 @@ export default function Inventory() {
           storageType: form.trackingMode === 'CONSUMABLE' ? 'OPEN' : form.storageType,
           lowStockThreshold: Number(form.lowStockThreshold),
           consumptionThreshold: form.trackingMode === 'CONSUMABLE' ? Number(form.consumptionThreshold) : null,
+          initialStock: Number(form.initialStock || 0),
         }),
       })
       setForm((current) => ({ ...emptyComponent, categoryId: current.categoryId }))
@@ -151,6 +153,7 @@ export default function Inventory() {
               <label>Storage<select disabled={form.trackingMode === 'CONSUMABLE'} value={form.trackingMode === 'CONSUMABLE' ? 'OPEN' : form.storageType} onChange={(event) => setForm({ ...form, storageType: event.target.value as ComponentForm['storageType'] })}><option value="OPEN">Open</option><option value="LOCKED">Locked</option></select></label>
             </div>
             <div className="admin-form-row">
+              <label>Initial stock<input min="0" type="number" value={form.initialStock} onChange={(event) => setForm({ ...form, initialStock: event.target.value })} /></label>
               <label>Low stock threshold<input min="0" type="number" value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: event.target.value })} /></label>
               {form.trackingMode === 'CONSUMABLE' && <label>Use estimate quantity<input min="1" required type="number" value={form.consumptionThreshold} onChange={(event) => setForm({ ...form, consumptionThreshold: event.target.value })} /></label>}
             </div>

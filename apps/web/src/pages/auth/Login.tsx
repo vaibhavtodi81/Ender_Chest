@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { apiFetch, ApiError } from '../../api'
@@ -10,6 +10,7 @@ export default function Login() {
   const location = useLocation()
   const [search] = useSearchParams()
   const [email, setEmail] = useState('')
+  const emailInputRef = useRef<HTMLInputElement>(null)
   const [password, setPassword] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -31,13 +32,26 @@ export default function Login() {
     }
   }
 
+  function requireEmail() {
+    const trimmed = email.trim()
+    if (trimmed) return trimmed
+    setNotice('')
+    setOauthError('')
+    setAccessDenied(false)
+    setError('Enter your email address first.')
+    emailInputRef.current?.focus()
+    return null
+  }
+
   async function requestMagicLink(event: FormEvent) {
     event.preventDefault()
+    const trimmedEmail = requireEmail()
+    if (!trimmedEmail) return
     setError('')
     setOauthError('')
     setAccessDenied(false)
     try {
-      await apiFetch('/auth/magic-link', { method: 'POST', body: JSON.stringify({ email }) })
+      await apiFetch('/auth/magic-link', { method: 'POST', body: JSON.stringify({ email: trimmedEmail }) })
       setNotice('If this email can sign in, a link is on its way.')
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not reach the server.')
@@ -45,6 +59,8 @@ export default function Login() {
   }
 
   async function signInWithPasskey() {
+    const trimmedEmail = requireEmail()
+    if (!trimmedEmail) return
     setError('')
     setNotice('')
     setOauthError('')
@@ -52,7 +68,7 @@ export default function Login() {
     try {
       const start = await apiFetch<{ ceremonyId: string; challenge: object }>('/auth/passkey/login/start', {
         method: 'POST',
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: trimmedEmail }),
       })
       const credential = await startAuthentication({
         optionsJSON: unwrapPublicKeyOptions(start.challenge) as Parameters<typeof startAuthentication>[0]['optionsJSON'],
@@ -71,14 +87,14 @@ export default function Login() {
   return (
     <AuthShell eyebrow="ACCOUNT ACCESS" title="Welcome back." intro="Sign in to your lab workspace. Members and admins are sent to the tools available for their account.">
       <form className="auth-form" onSubmit={signIn}>
-        <label>Email address<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label>Email address<input ref={emailInputRef} type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
         <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         <button className="primary-button" type="submit">Sign in <span aria-hidden="true">→</span></button>
       </form>
       <form className="magic-form" onSubmit={requestMagicLink}>
-        <button className="quiet-button" type="submit" disabled={!email}>Email me a sign-in link</button>
+        <button className="quiet-button" type="submit">Email me a sign-in link</button>
       </form>
-      <button className="quiet-button" type="button" onClick={signInWithPasskey} disabled={!email}>Sign in with a passkey</button>
+      <button className="quiet-button" type="button" onClick={signInWithPasskey}>Sign in with a passkey</button>
       <a className="quiet-button google-sign-in" href="/api/auth/google/start">Continue with Google</a>
       {notice && <p className="form-notice" role="status">{notice}</p>}
       {oauthError && <p className="form-error" role="alert">{oauthError}</p>}

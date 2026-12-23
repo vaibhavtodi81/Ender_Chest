@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { apiFetch, ApiError, AUTH_FAILURE_EVENT, type AuthFailure } from '../api'
+import { clearCachedAccount, getCachedAccount, setCachedAccount, type CachedAccount } from '../auth/accountCache'
 
-type Account = { role: string; accountStatus: string; memberId: string | null }
+type Account = CachedAccount
 type AccountResponse = { user: Account }
 type Access = 'admin' | 'member' | 'any' | 'onboarding' | 'pending'
 type SessionState =
@@ -12,15 +13,43 @@ type SessionState =
   | { kind: 'error' }
   | { kind: 'ready'; account: Account }
 
+export function RouteSkeleton() {
+  return (
+    <main aria-busy="true" aria-label="Loading workspace" className="route-skeleton" role="status">
+      <div className="skeleton-topbar">
+        <span className="skeleton-block skeleton-logo" />
+        <div className="skeleton-nav">
+          <span className="skeleton-block skeleton-pill" />
+          <span className="skeleton-block skeleton-pill" />
+          <span className="skeleton-block skeleton-pill" />
+        </div>
+      </div>
+      <div className="skeleton-content">
+        <span className="skeleton-block skeleton-eyebrow" />
+        <span className="skeleton-block skeleton-title" />
+        <div className="skeleton-grid">
+          <span className="skeleton-block skeleton-card" />
+          <span className="skeleton-block skeleton-card" />
+          <span className="skeleton-block skeleton-card" />
+        </div>
+      </div>
+    </main>
+  )
+}
+
 export function RequireAccount({ access, children }: { access: Access; children: ReactNode }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const [session, setSession] = useState<SessionState>({ kind: 'loading' })
+  const [session, setSession] = useState<SessionState>(() => {
+    const cached = getCachedAccount()
+    return cached ? { kind: 'ready', account: cached.account } : { kind: 'loading' }
+  })
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let active = true
     const handleAuthFailure = (event: Event) => {
+      clearCachedAccount()
       const failure = (event as CustomEvent<AuthFailure>).detail
       if (failure.status === 401) {
         navigate('/login', { replace: true, state: { from: location } })
@@ -32,26 +61,45 @@ export function RequireAccount({ access, children }: { access: Access; children:
     }
 
     window.addEventListener(AUTH_FAILURE_EVENT, handleAuthFailure)
-    setSession({ kind: 'loading' })
+    const cached = getCachedAccount()
+    if (cached && attempt === 0) {
+      setSession({ kind: 'ready', account: cached.account })
+      if (cached.isFresh) {
+        return () => {
+          active = false
+          window.removeEventListener(AUTH_FAILURE_EVENT, handleAuthFailure)
+        }
+      }
+    } else if (!cached) {
+      setSession({ kind: 'loading' })
+    }
+
     void apiFetch<AccountResponse>('/auth/me')
       .then(({ user }) => {
+        setCachedAccount(user)
         if (active) setSession({ kind: 'ready', account: user })
       })
       .catch((error: unknown) => {
         if (!active) return
-        if (error instanceof ApiError && error.status === 401) setSession({ kind: 'signed-out' })
-        else if (error instanceof ApiError && error.status === 403) setSession({ kind: 'denied', message: error.message })
-        else setSession({ kind: 'error' })
+        if (error instanceof ApiError && error.status === 401) {
+          clearCachedAccount()
+          setSession({ kind: 'signed-out' })
+        } else if (error instanceof ApiError && error.status === 403) {
+          clearCachedAccount()
+          setSession({ kind: 'denied', message: error.message })
+        } else if (!cached) {
+          setSession({ kind: 'error' })
+        }
       })
 
     return () => {
       active = false
       window.removeEventListener(AUTH_FAILURE_EVENT, handleAuthFailure)
     }
-  }, [access, attempt, location, navigate])
+  }, [access, attempt, navigate])
 
   if (session.kind === 'loading') {
-    return <main className="route-loading" role="status">Checking your account…</main>
+    return <RouteSkeleton />
   }
   if (session.kind === 'signed-out') {
     return <Navigate to="/login" replace state={{ from: location }} />

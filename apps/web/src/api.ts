@@ -1,3 +1,5 @@
+import { clearCachedAccount } from './auth/accountCache'
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -23,6 +25,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers.set('Content-Type', 'application/json')
   }
 
+  if (['/auth/logout', '/auth/login', '/auth/passkey/login/finish', '/auth/magic-link/redeem', '/auth/verify-email']
+    .some((authPath) => path === authPath || path === `/api${authPath}`)) {
+    clearCachedAccount()
+  }
   const response = await fetch(path.startsWith('/api/') ? path : `/api${path}`, {
     ...init,
     headers,
@@ -38,7 +44,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     const sessionFailure = error.code === 'UNAUTHENTICATED'
       || (error.status === 403 && ['ACCOUNT_PENDING', 'ACCOUNT_REJECTED', 'FORBIDDEN'].includes(error.code))
     const authProfileRequest = path === '/auth/me' || path === '/api/auth/me'
+    if (path === '/auth/logout' || path === '/api/auth/logout') {
+      clearCachedAccount()
+    }
     if (sessionFailure && !authProfileRequest && typeof window !== 'undefined') {
+      clearCachedAccount()
       window.dispatchEvent(new CustomEvent<AuthFailure>(AUTH_FAILURE_EVENT, {
         detail: { status: error.status, code: error.code },
       }))

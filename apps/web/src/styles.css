@@ -234,3 +234,16 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.route-skeleton { min-height: 100vh; padding: 20px clamp(16px, 4vw, 48px); background: var(--bg, #f3f2ec); }
+.skeleton-topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid rgba(15, 23, 42, .08); }
+.skeleton-nav { display: flex; gap: 10px; }
+.skeleton-content { max-width: 1120px; margin: 32px auto 0; display: grid; gap: 16px; }
+.skeleton-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 8px; }
+.skeleton-block { display: block; border-radius: 10px; background: linear-gradient(90deg, rgba(15, 23, 42, .07) 25%, rgba(15, 23, 42, .13) 50%, rgba(15, 23, 42, .07) 75%); background-size: 200% 100%; animation: skeleton-shimmer 1.3s ease-in-out infinite; }
+.skeleton-logo { width: 140px; height: 28px; }
+.skeleton-pill { width: 76px; height: 28px; border-radius: 999px; }
+.skeleton-eyebrow { width: 120px; height: 14px; }
+.skeleton-title { width: 260px; height: 34px; }
+.skeleton-card { height: 160px; border-radius: 14px; }
+@keyframes skeleton-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }

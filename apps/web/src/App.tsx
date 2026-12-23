@@ -1,7 +1,7 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { lazy, Suspense } from 'react'
 import { BasketProvider } from './context/BasketContext'
-import { RequireAccount } from './components/RequireAccount'
+import { RequireAccount, RouteSkeleton } from './components/RequireAccount'
 
 const Login = lazy(() => import('./pages/auth/Login'))
 const Register = lazy(() => import('./pages/auth/Register'))
@@ -116,7 +116,7 @@ function NotFound() {
 }
 
 function RouteLoading() {
-  return <main className="route-loading" aria-live="polite" role="status"><span aria-hidden="true" />Loading page…</main>
+  return <RouteSkeleton />
 }
 
 export default function App() {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch } from '../../api'
 import { useBasket, type BasketComponent } from '../../context/BasketContext'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 
 type CatalogComponent = BasketComponent & {
   description: string
@@ -22,7 +23,7 @@ function ComponentPlaceholder({ name }: { name: string }) {
 export default function Browse() {
   const [catalog, setCatalog] = useState<Catalog>({ components: [], categories: [] })
   const [query, setQuery] = useState('')
-  const [appliedQuery, setAppliedQuery] = useState('')
+  const appliedQuery = useDebouncedValue(query, 300)
   const [category, setCategory] = useState('')
   const [storage, setStorage] = useState('')
   const [mode, setMode] = useState('')
@@ -33,24 +34,41 @@ export default function Browse() {
   const [loading, setLoading] = useState(true)
   const { add, lines } = useBasket()
 
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setAppliedQuery(query), 180)
-    return () => window.clearTimeout(timeout)
-  }, [query])
-
   const load = useCallback(async () => {
-    setLoading(true)
     const params = new URLSearchParams()
     if (appliedQuery.trim()) params.set('q', appliedQuery.trim())
     if (category) params.set('category', category)
     if (storage) params.set('storage', storage)
     if (mode) params.set('mode', mode)
+    const cacheKey = `ec:catalog:${params.toString()}`
+    let hasCached = false
+    try {
+      const cached = window.sessionStorage.getItem(cacheKey)
+      if (cached) {
+        const parsed = JSON.parse(cached) as { data: Catalog; at: number }
+        if (parsed?.data && Date.now() - parsed.at < 30_000) {
+          setCatalog(parsed.data)
+          setLoading(false)
+          hasCached = true
+        }
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    if (!hasCached) setLoading(true)
     try {
       const result = await apiFetch<Catalog>(`/components${params.size ? `?${params.toString()}` : ''}`)
       setCatalog(result)
       setError('')
+      try {
+        window.sessionStorage.setItem(cacheKey, JSON.stringify({ data: result, at: Date.now() }))
+      } catch {
+        // Ignore storage errors.
+      }
     } catch {
-      setError('The inventory catalog could not be loaded. Sign in with an active member account and try again.')
+      if (!hasCached) {
+        setError('The inventory catalog could not be loaded. Sign in with an active member account and try again.')
+      }
     } finally {
       setLoading(false)
     }

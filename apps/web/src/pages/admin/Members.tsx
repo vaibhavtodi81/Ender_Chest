@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { apiFetch } from '../../api'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 
 type Member = { id: string; name: string; studentId: string; email: string | null; status: 'ACTIVE' | 'INACTIVE'; createdAt: string; openLoans: number }
 type HistoryItem = { id: string; component: string; unit: string; checkedOutQuantity: number; outstandingQuantity: number }
@@ -14,6 +15,7 @@ export default function Members() {
   const [members, setMembers] = useState<Member[]>([])
   const [signups, setSignups] = useState<Signup[]>([])
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 300)
   const [selected, setSelected] = useState<MemberDetail | null>(null)
   const [editing, setEditing] = useState<Member | null>(null)
   const [creating, setCreating] = useState(false)
@@ -76,21 +78,34 @@ export default function Members() {
     }
   }
 
-  const load = useCallback(async () => {
+  const loadMembers = useCallback(async () => {
     try {
-      const [memberResult, signupResult] = await Promise.all([
-        apiFetch<{ members: Member[] }>(`/admin/members${search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''}`),
-        apiFetch<{ signups: Signup[] }>('/admin/signups'),
-      ])
+      const memberResult = await apiFetch<{ members: Member[] }>(
+        `/admin/members${debouncedSearch.trim() ? `?search=${encodeURIComponent(debouncedSearch.trim())}` : ''}`,
+      )
       setMembers(memberResult.members)
+      setError('')
+    } catch {
+      setError('Member records could not be loaded. Check your admin session and try again.')
+    }
+  }, [debouncedSearch])
+
+  const loadSignups = useCallback(async () => {
+    try {
+      const signupResult = await apiFetch<{ signups: Signup[] }>('/admin/signups')
       setSignups(signupResult.signups)
       setError('')
     } catch {
       setError('Member records could not be loaded. Check your admin session and try again.')
     }
-  }, [search])
+  }, [])
 
-  useEffect(() => { void load() }, [load])
+  const load = useCallback(async () => {
+    await Promise.all([loadMembers(), loadSignups()])
+  }, [loadMembers, loadSignups])
+
+  useEffect(() => { void loadMembers() }, [loadMembers])
+  useEffect(() => { void loadSignups() }, [loadSignups])
 
   async function showDetails(memberId: string) {
     try {

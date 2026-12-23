@@ -42,7 +42,7 @@ export default function InviteAccept() {
   return (
     <main className="auth-page">
       <a className="skip-link" href="#auth-content">Skip to main content</a>
-      <Link className="auth-brand" to="/"><span className="brand-mark" aria-hidden="true">N</span><span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span></Link>
+      <Link className="auth-brand" to="/"><img alt="NewtonBotics" className="brand-logo-img" src="/newtonbotics-logo.png" /></Link>
       <section className="auth-card" id="auth-content" tabIndex={-1}>
         <div className="eyebrow">ACCOUNT INVITATION</div>
         <h1>Set your password.</h1>

@@ -88,7 +88,7 @@ async fn rejects_spoofed_or_oversized_upload_and_serves_then_deletes_valid_png()
 async fn exports_are_admin_only_and_inventory_csv_neutralizes_formula_cells() {
     let app = common::spawn_test_app().await;
     let admin = app.login_seeded_admin().await;
-    let user = app.login_user_with_role("USER").await;
+    let user = app.login_user_with_role("MEMBER").await;
     let category = app.seed_category("+SUM(1,1)").await;
     let component = app
         .seed_component(category, "=CMD|'/C calc'!A0", "RETURNABLE", "OPEN", 1, None)

@@ -26,6 +26,9 @@ footer { border-top: 1px solid #27334a; padding: 20px 0; }
 .text-link { color: #72d6c1; }
 .auth-page { width: min(100% - 32px, 510px); min-height: 100vh; margin: 0 auto; padding: 28px 0 64px; }
 .auth-brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 700; }
+.brand-logo-img { display: block; height: 34px; width: auto; object-fit: contain; }
+.admin-logo-img { height: 32px; }
+:root[data-theme="dark"] .brand-logo-img { background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 7px; }
 .auth-card { margin-top: clamp(48px, 10vh, 100px); padding: clamp(24px, 6vw, 42px); border: 1px solid #2b3952; border-radius: 16px; background: linear-gradient(145deg, rgba(25, 39, 64, .9), rgba(14, 23, 39, .94)); box-shadow: 0 26px 80px rgba(0, 0, 0, .24); }
 .auth-card h1 { margin: 12px 0 10px; font-size: clamp(38px, 8vw, 54px); }
 .auth-intro { margin: 0 0 28px; color: #a4b2c8; line-height: 1.6; }

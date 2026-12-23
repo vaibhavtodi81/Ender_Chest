@@ -1,7 +1,6 @@
 mod common;
 
 use axum::http::StatusCode;
-use serde_json::json;
 use uuid::Uuid;
 
 async fn seed_member_session(app: &common::TestApp, member_id: Uuid, email: &str) -> String {
@@ -154,48 +153,6 @@ async fn member_reads_filtered_catalog_borrowings_and_history() {
     assert_eq!(history.json()["requests"].as_array().unwrap().len(), 1);
     assert_eq!(history.json()["consumptions"].as_array().unwrap().len(), 1);
     assert_eq!(history.json()["issues"].as_array().unwrap().len(), 1);
-    app.cleanup().await.expect("test schema is removed");
-}
-
-#[tokio::test]
-async fn catalog_and_member_reads_accept_an_authorized_kiosk_session() {
-    let app = common::spawn_test_app().await;
-    app.seed_member("Ari", "NB-51", None).await;
-    let admin = app.login_seeded_admin().await;
-    let device = app
-        .post_with_cookie(
-            "/api/admin/kiosk-devices",
-            json!({ "label": "Lab browser" }),
-            Some(&admin),
-        )
-        .await;
-    let device_cookie = device.cookie("nb_kiosk_device");
-    let identified = app
-        .post_with_cookie(
-            "/api/kiosk/identify",
-            json!({ "identifier": "NB-51", "mode": "studentId" }),
-            Some(&device_cookie),
-        )
-        .await;
-    assert_eq!(identified.status(), StatusCode::OK);
-    let kiosk_cookie = identified.cookie("nb_kiosk");
-    let cookies = format!("{device_cookie}; {kiosk_cookie}");
-
-    let category = app.seed_category("Kiosk catalog").await;
-    app.seed_component(category, "Hand tools", "RETURNABLE", "OPEN", 0, None)
-        .await;
-    assert_eq!(
-        app.get_with_cookie("/api/components", &cookies)
-            .await
-            .status(),
-        StatusCode::OK
-    );
-    assert_eq!(
-        app.get_with_cookie("/api/me/borrowings", &cookies)
-            .await
-            .json()["lines"],
-        json!([])
-    );
     app.cleanup().await.expect("test schema is removed");
 }
 

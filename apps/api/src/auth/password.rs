@@ -28,7 +28,7 @@ pub fn verify_password(plain: &str, encoded_hash: &str) -> bool {
 }
 
 /// Argon2 is deliberately slow; running it inline would stall the async workers that also
-/// serve kiosk taps, so hashing and verification run on the blocking pool.
+/// serve concurrent logins, so hashing and verification run on the blocking pool.
 pub async fn hash_password_async(plain: &str) -> Result<String, AppError> {
     let plain = plain.to_owned();
     tokio::task::spawn_blocking(move || hash_password(&plain))

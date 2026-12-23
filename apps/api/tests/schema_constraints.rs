@@ -3,40 +3,22 @@ mod common;
 use uuid::Uuid;
 
 #[tokio::test]
-async fn enforces_active_card_uniqueness_and_allows_relink_after_replacement() {
+async fn drops_legacy_cards_table_and_enum() {
     let app = common::spawn_test_app().await;
-    let m1 = app.seed_member("Ada", "NB-01", None).await;
-    let m2 = app.seed_member("Bob", "NB-02", None).await;
-    sqlx::query(
-        "INSERT INTO cards (id, member_id, identifier, status) VALUES ($1, $2, 'CARD-1', 'ACTIVE')",
+    let table_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'cards')",
     )
-    .bind(Uuid::new_v4())
-    .bind(m1)
-    .execute(&app.pool)
+    .fetch_one(&app.pool)
     .await
     .unwrap();
-    let dup = sqlx::query(
-        "INSERT INTO cards (id, member_id, identifier, status) VALUES ($1, $2, 'CARD-1', 'ACTIVE')",
+    let type_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = current_schema() AND t.typname = 'card_status')",
     )
-    .bind(Uuid::new_v4())
-    .bind(m2)
-    .execute(&app.pool)
-    .await;
-    assert!(dup.is_err());
-    sqlx::query(
-        "UPDATE cards SET status = 'REPLACED', replaced_at = now() WHERE identifier = 'CARD-1'",
-    )
-    .execute(&app.pool)
+    .fetch_one(&app.pool)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO cards (id, member_id, identifier, status) VALUES ($1, $2, 'CARD-1', 'ACTIVE')",
-    )
-    .bind(Uuid::new_v4())
-    .bind(m2)
-    .execute(&app.pool)
-    .await
-    .unwrap();
+    assert!(!table_exists);
+    assert!(!type_exists);
     app.cleanup().await.expect("test resources are removed");
 }
 
@@ -78,19 +60,27 @@ async fn rejects_checkout_lines_with_zero_quantity() {
 }
 
 #[tokio::test]
-async fn seeds_loan_and_kiosk_defaults() {
+async fn seeds_loan_default_and_drops_kiosk_devices() {
     let app = common::spawn_test_app().await;
     let loan_days: String =
         sqlx::query_scalar("SELECT value FROM app_settings WHERE key = 'default_loan_days'")
             .fetch_one(&app.pool)
             .await
             .unwrap();
-    let kiosk_timeout: String =
-        sqlx::query_scalar("SELECT value FROM app_settings WHERE key = 'kiosk_timeout_seconds'")
-            .fetch_one(&app.pool)
-            .await
-            .unwrap();
+    let timeout_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM app_settings WHERE key = 'kiosk_timeout_seconds')",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    let table_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'kiosk_devices')",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
     assert_eq!(loan_days, "14");
-    assert_eq!(kiosk_timeout, "120");
+    assert!(!timeout_exists);
+    assert!(!table_exists);
     app.cleanup().await.expect("test resources are removed");
 }

@@ -14,7 +14,6 @@ Production deployment is **blocked** until the fields below have named values an
 | Production secret-store owner | TBD | Blocked |
 | Google OAuth client owner and production client ID | TBD | Blocked |
 | Gmail mailbox and App Password owner | TBD | Blocked |
-| Authorized lab PC access and pilot contact | TBD | Blocked |
 | Club deployment and backup restore owner | TBD | Blocked |
 
 ## Deployment procedure
@@ -75,7 +74,7 @@ After the deployment and restore checks pass:
 
 1. Run `cargo run --release --manifest-path apps/api/Cargo.toml --bin create_admin` in the production service environment. Enter the named administrator email and name at the prompt. The command sets no password; use one of the configured sign-in methods.
 2. Count physical stock with the inventory owner. Confirm each component's base unit, then record stock using reasoned `RECEIVE` movements. Do not import unverified estimates as owned stock.
-3. Remove test/demo records, enroll initial members or approve signups, and authorize the lab-PC browser from `/admin/settings`. Confirm the device label identifies the correct physical machine.
+3. Remove test/demo records and enroll initial members or approve signups from `/admin/members`.
 4. Run a one-week pilot with volunteers. Compare the physical count with `/admin/reconciliation`, review overdue items and pending locked returns, and resolve every discrepancy with a reasoned adjustment.
 5. Record pilot dates, volunteer count, discrepancies, actions, and acceptance below.
 

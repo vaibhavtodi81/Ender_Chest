@@ -38,18 +38,6 @@ async fn admin_session(app: &common::TestApp) -> String {
     format!("nb_session={raw_token}")
 }
 
-async fn kiosk_admin_cookie(app: &common::TestApp, admin: &str) -> String {
-    let device = app
-        .post_with_cookie(
-            "/api/admin/kiosk-devices",
-            json!({ "label": format!("Request handover {}", Uuid::new_v4()) }),
-            Some(admin),
-        )
-        .await;
-    assert_eq!(device.status(), StatusCode::CREATED);
-    format!("{admin}; {}", device.cookie("nb_kiosk_device"))
-}
-
 async fn locked_component(
     app: &common::TestApp,
     category: Uuid,
@@ -91,7 +79,6 @@ async fn remote_request_does_not_reserve_stock_and_handover_applies_overdue_over
     let member = app.seed_member("Eva", "NB-80", Some("eva@club.edu")).await;
     let remote = member_session(&app, member, "eva@club.edu").await;
     let admin = admin_session(&app).await;
-    let admin_kiosk = kiosk_admin_cookie(&app, &admin).await;
     let category = app.seed_category("Compute").await;
     let locked = locked_component(&app, category, "Jetson", 2).await;
 
@@ -121,16 +108,6 @@ async fn remote_request_does_not_reserve_stock_and_handover_applies_overdue_over
     assert_eq!(mine.header("cache-control"), Some("no-store"));
     assert_eq!(mine.json()["requests"][0]["id"], req_id);
 
-    let remote_confirm = app
-        .post_with_cookie(
-            &format!("/api/admin/requests/{req_id}/confirm"),
-            json!({ "idempotencyKey": "confirm-remote" }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(remote_confirm.status(), StatusCode::FORBIDDEN);
-    assert_eq!(remote_confirm.json()["error"]["code"], "KIOSK_REQUIRED");
-
     sqlx::query("UPDATE inventory_balances SET available = 1, other_unavailable = 1 WHERE component_id = $1")
         .bind(locked)
         .execute(&app.pool)
@@ -140,7 +117,7 @@ async fn remote_request_does_not_reserve_stock_and_handover_applies_overdue_over
         .post_with_cookie(
             &format!("/api/admin/requests/{req_id}/confirm"),
             json!({ "idempotencyKey": "confirm-short" }),
-            Some(&admin_kiosk),
+            Some(&admin),
         )
         .await;
     assert_eq!(short.status(), StatusCode::CONFLICT);
@@ -178,7 +155,7 @@ async fn remote_request_does_not_reserve_stock_and_handover_applies_overdue_over
         .post_with_cookie(
             &format!("/api/admin/requests/{req_id}/confirm"),
             json!({ "idempotencyKey": "confirm-overdue" }),
-            Some(&admin_kiosk),
+            Some(&admin),
         )
         .await;
     assert_eq!(blocked.status(), StatusCode::CONFLICT);
@@ -188,7 +165,7 @@ async fn remote_request_does_not_reserve_stock_and_handover_applies_overdue_over
         .post_with_cookie(
             &format!("/api/admin/requests/{req_id}/confirm"),
             json!({ "idempotencyKey": "confirm-override", "overrideOverdue": true, "overrideReason": "Returning overdue wire tomorrow" }),
-            Some(&admin_kiosk),
+            Some(&admin),
         )
         .await;
     assert_eq!(
@@ -232,7 +209,6 @@ async fn concurrent_handover_creates_one_checkout_and_replays_the_winner() {
     let member = app.seed_member("Nia", "NB-81", None).await;
     let remote = member_session(&app, member, "nia@club.edu").await;
     let admin = admin_session(&app).await;
-    let admin_kiosk = kiosk_admin_cookie(&app, &admin).await;
     let category = app.seed_category("Vision").await;
     let component = locked_component(&app, category, "Camera", 2).await;
     let requested = request_locked(&app, &remote, component, 2, "request-race").await;
@@ -251,12 +227,12 @@ async fn concurrent_handover_creates_one_checkout_and_replays_the_winner() {
         app.post_with_cookie(
             &confirm_path,
             json!({ "idempotencyKey": "confirm-race-1" }),
-            Some(&admin_kiosk)
+            Some(&admin)
         ),
         app.post_with_cookie(
             &confirm_path,
             json!({ "idempotencyKey": "confirm-race-2" }),
-            Some(&admin_kiosk)
+            Some(&admin)
         ),
     );
     assert!(
@@ -312,7 +288,7 @@ async fn concurrent_handover_creates_one_checkout_and_replays_the_winner() {
         .post_with_cookie(
             &confirm_path,
             json!({ "idempotencyKey": winner_key }),
-            Some(&admin_kiosk),
+            Some(&admin),
         )
         .await;
     assert_eq!(replay.status(), StatusCode::OK);

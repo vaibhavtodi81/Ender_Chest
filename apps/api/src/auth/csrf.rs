@@ -16,11 +16,7 @@ pub async fn csrf_guard(request: Request, next: Next) -> Response {
         .filter_map(|value| value.to_str().ok())
         .flat_map(|header| header.split(';'))
         .map(str::trim)
-        .any(|cookie| {
-            ["nb_session=", "nb_kiosk=", "nb_kiosk_device="]
-                .iter()
-                .any(|name| cookie.starts_with(name))
-        });
+        .any(|cookie| cookie.starts_with("nb_session="));
     let valid_header = request
         .headers()
         .get("x-requested-with")

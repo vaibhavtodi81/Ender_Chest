@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS cards;
+DROP TYPE IF EXISTS card_status;

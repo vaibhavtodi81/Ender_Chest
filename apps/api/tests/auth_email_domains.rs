@@ -86,7 +86,7 @@ async fn admin_invites_reject_unapproved_domains() {
     let invited = app
         .post_with_cookie(
             "/api/admin/users",
-            json!({ "email": "new.user@gmail.com", "name": "New User", "role": "USER" }),
+            json!({ "email": "new.user@gmail.com", "name": "New User", "role": "MEMBER" }),
             Some(&admin),
         )
         .await;

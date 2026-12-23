@@ -150,6 +150,8 @@ async fn spawn_test_app_inner(
         smtp_user: String::new(),
         smtp_pass: String::new(),
         smtp_from: String::new(),
+        welcome_email_from: String::new(),
+        brevo_api_key: String::new(),
     };
     tweak(&mut config);
     let router = build_router(AppState {
@@ -370,7 +372,7 @@ impl TestApp {
 
     pub async fn login_user_with_role(&self, role: &str) -> String {
         let user_id = uuid::Uuid::new_v4();
-        let email = format!("{}@club.edu", role.to_lowercase());
+        let email = format!("{}-{}@club.edu", role.to_lowercase(), user_id.simple());
         sqlx::query(
             "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status) \
              VALUES ($1, $2, true, 'Test user', $3::user_role, 'ACTIVE')",

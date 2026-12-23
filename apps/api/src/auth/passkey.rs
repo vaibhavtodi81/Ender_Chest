@@ -274,6 +274,8 @@ pub(crate) async fn login_start(
 
 pub(crate) async fn login_finish(
     State(state): State<AppState>,
+    ip: crate::auth::throttle::ClientIp,
+    headers: HeaderMap,
     body: Result<Json<AuthenticationFinishBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
@@ -372,7 +374,7 @@ pub(crate) async fn login_finish(
         .execute(&state.pool)
         .await
         .map_err(db_error)?;
-    let cookie = create_session_cookie(&state, user_id).await?;
+    let cookie = create_session_cookie(&state, user_id, &headers, &ip.0).await?;
     let mut headers = HeaderMap::new();
     headers.insert(
         header::SET_COOKIE,

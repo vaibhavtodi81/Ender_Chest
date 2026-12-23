@@ -38,43 +38,24 @@ async fn admin_session(app: &common::TestApp) -> String {
     format!("nb_session={raw_token}")
 }
 
-async fn device_cookie(app: &common::TestApp, admin: &str, label: &str) -> String {
-    let response = app
-        .post_with_cookie(
-            "/api/admin/kiosk-devices",
-            json!({ "label": label }),
-            Some(admin),
-        )
-        .await;
-    assert_eq!(
-        response.status(),
-        StatusCode::CREATED,
-        "{:?}",
-        response.json()
-    );
-    response.cookie("nb_kiosk_device")
-}
-
-async fn kiosk_member_cookie(app: &common::TestApp, member_id: Uuid, device: &str) -> String {
-    let student_id: String = sqlx::query_scalar("SELECT student_id FROM members WHERE id = $1")
-        .bind(member_id)
-        .fetch_one(&app.pool)
-        .await
-        .unwrap();
-    let identified = app
-        .post_with_cookie(
-            "/api/kiosk/identify",
-            json!({ "identifier": student_id, "mode": "studentId" }),
-            Some(device),
-        )
-        .await;
-    assert_eq!(identified.status(), StatusCode::OK);
-    format!("{device}; {}", identified.cookie("nb_kiosk"))
-}
-
-async fn kiosk_admin_cookie(app: &common::TestApp, admin: &str) -> String {
-    let device = device_cookie(app, admin, "Return decision desk").await;
-    format!("{admin}; {device}")
+async fn member_cookie(app: &common::TestApp, member_id: Uuid) -> String {
+    let existing: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM user_accounts WHERE member_id = $1")
+            .bind(member_id)
+            .fetch_optional(&app.pool)
+            .await
+            .unwrap();
+    match existing {
+        Some(user_id) => {
+            let (raw_token, token_hash) = newtonbotics_api::auth::tokens::generate_opaque_token();
+            app.redis
+                .put_user_session(&token_hash, user_id, 3600)
+                .await
+                .unwrap();
+            format!("nb_session={raw_token}")
+        }
+        None => member_session(app, member_id, &format!("return-{member_id}@club.edu")).await,
+    }
 }
 
 async fn checkout_item(
@@ -120,17 +101,14 @@ async fn set_as_borrowed(app: &common::TestApp, component_id: Uuid, quantity: i3
 }
 
 #[tokio::test]
-async fn open_partial_return_is_kiosk_only_and_rejects_over_return() {
+async fn open_partial_return_rejects_over_return() {
     let app = common::spawn_test_app().await;
     let member = app.seed_member("Zoe", "NB-70", Some("zoe@club.edu")).await;
-    let remote = member_session(&app, member, "zoe@club.edu").await;
+    let member_sess = member_session(&app, member, "zoe@club.edu").await;
     let category = app.seed_category("Boards").await;
     let component = app.seed_component_with_stock(category, "Arduino", 5).await;
     let item = checkout_item(&app, member, component, 5).await;
     set_as_borrowed(&app, component, 5).await;
-    let admin = admin_session(&app).await;
-    let device = device_cookie(&app, &admin, "Return kiosk").await;
-    let kiosk = kiosk_member_cookie(&app, member, &device).await;
     app.redis
         .cache_set("catalog", &json!({ "stale": true }), Some(60))
         .await
@@ -140,19 +118,9 @@ async fn open_partial_return_is_kiosk_only_and_rejects_over_return() {
         .await
         .unwrap();
 
-    let remote_return = app
-        .post_with_cookie(
-            "/api/returns",
-            json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "return-remote" }),
-            Some(&remote),
-        )
-        .await;
-    assert_eq!(remote_return.status(), StatusCode::FORBIDDEN);
-    assert_eq!(remote_return.json()["error"]["code"], "KIOSK_REQUIRED");
-
     let accepted_payload = json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 3, "damagedQuantity": 1, "note": "Bent header" }], "idempotencyKey": "return-open-1" });
     let accepted = app
-        .post_with_cookie("/api/returns", accepted_payload.clone(), Some(&kiosk))
+        .post_with_cookie("/api/returns", accepted_payload.clone(), Some(&member_sess))
         .await;
     assert_eq!(
         accepted.status(),
@@ -177,7 +145,7 @@ async fn open_partial_return_is_kiosk_only_and_rejects_over_return() {
         None
     );
     let replay = app
-        .post_with_cookie("/api/returns", accepted_payload, Some(&kiosk))
+        .post_with_cookie("/api/returns", accepted_payload, Some(&member_sess))
         .await;
     assert_eq!(replay.status(), StatusCode::CREATED);
     assert_eq!(replay.json(), accepted.json());
@@ -194,7 +162,7 @@ async fn open_partial_return_is_kiosk_only_and_rejects_over_return() {
         .post_with_cookie(
             "/api/returns",
             json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 2, "damagedQuantity": 0 }], "idempotencyKey": "return-open-over" }),
-            Some(&kiosk),
+            Some(&member_sess),
         )
         .await;
     assert_eq!(over.status(), StatusCode::CONFLICT);
@@ -204,7 +172,7 @@ async fn open_partial_return_is_kiosk_only_and_rejects_over_return() {
         .post_with_cookie(
             "/api/returns",
             json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "return-open-close" }),
-            Some(&kiosk),
+            Some(&member_sess),
         )
         .await;
     assert_eq!(closed.status(), StatusCode::CREATED);
@@ -236,14 +204,12 @@ async fn locked_return_reserves_pending_quantity_until_admin_acceptance() {
     .unwrap();
     let item = checkout_item(&app, member, component, 2).await;
     let admin = admin_session(&app).await;
-    let device = device_cookie(&app, &admin, "Locked returns").await;
-    let kiosk = kiosk_member_cookie(&app, member, &device).await;
 
     let submitted = app
         .post_with_cookie(
             "/api/returns/locked",
             json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 1 }], "idempotencyKey": "locked-return-1" }),
-            Some(&kiosk),
+            Some(&remote),
         )
         .await;
     assert_eq!(
@@ -266,7 +232,7 @@ async fn locked_return_reserves_pending_quantity_until_admin_acceptance() {
         .post_with_cookie(
             "/api/returns/locked",
             json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "locked-return-2" }),
-            Some(&kiosk),
+            Some(&remote),
         )
         .await;
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);
@@ -276,28 +242,17 @@ async fn locked_return_reserves_pending_quantity_until_admin_acceptance() {
     );
 
     let return_id = submitted.json()["entries"][0]["id"].as_str().unwrap();
-    let remote_accept = app
-        .post_with_cookie(
-            &format!("/api/admin/returns/{return_id}/accept"),
-            json!({ "workingQuantity": 1, "damagedQuantity": 1, "idempotencyKey": "accept-remote" }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(remote_accept.status(), StatusCode::FORBIDDEN);
-    assert_eq!(remote_accept.json()["error"]["code"], "KIOSK_REQUIRED");
-
-    let admin_kiosk = kiosk_admin_cookie(&app, &admin).await;
     let accept_path = format!("/api/admin/returns/{return_id}/accept");
     let (first_accept, second_accept) = tokio::join!(
         app.post_with_cookie(
             &accept_path,
             json!({ "workingQuantity": 1, "damagedQuantity": 1, "note": "One unit is damaged", "idempotencyKey": "accept-1" }),
-            Some(&admin_kiosk),
+            Some(&admin),
         ),
         app.post_with_cookie(
             &accept_path,
             json!({ "workingQuantity": 1, "damagedQuantity": 1, "note": "One unit is damaged", "idempotencyKey": "accept-2" }),
-            Some(&admin_kiosk),
+            Some(&admin),
         ),
     );
     assert!(
@@ -320,7 +275,7 @@ async fn locked_return_reserves_pending_quantity_until_admin_acceptance() {
         .post_with_cookie(
             &accept_path,
             json!({ "workingQuantity": 1, "damagedQuantity": 1, "note": "One unit is damaged", "idempotencyKey": winner_key }),
-            Some(&admin_kiosk),
+            Some(&admin),
         )
         .await;
     assert_eq!(replay.status(), StatusCode::OK);
@@ -329,7 +284,7 @@ async fn locked_return_reserves_pending_quantity_until_admin_acceptance() {
         .post_with_cookie(
             &format!("/api/admin/returns/{return_id}/accept"),
             json!({ "workingQuantity": 1, "damagedQuantity": 1, "idempotencyKey": "accept-2" }),
-            Some(&admin_kiosk),
+            Some(&admin),
         )
         .await;
     assert_eq!(duplicate_accept.status(), StatusCode::CONFLICT);
@@ -344,13 +299,11 @@ async fn concurrent_open_return_submission_only_accepts_the_outstanding_quantity
     let component = app.seed_component_with_stock(category, "Stepper", 1).await;
     let item = checkout_item(&app, member, component, 1).await;
     set_as_borrowed(&app, component, 1).await;
-    let admin = admin_session(&app).await;
-    let device = device_cookie(&app, &admin, "Concurrency returns").await;
-    let kiosk = kiosk_member_cookie(&app, member, &device).await;
+    let member_sess = member_cookie(&app, member).await;
 
     let (first, second) = tokio::join!(
-        app.post_with_cookie("/api/returns", json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "return-race-1" }), Some(&kiosk)),
-        app.post_with_cookie("/api/returns", json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "return-race-2" }), Some(&kiosk)),
+        app.post_with_cookie("/api/returns", json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "return-race-1" }), Some(&member_sess)),
+        app.post_with_cookie("/api/returns", json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "return-race-2" }), Some(&member_sess)),
     );
     assert!(
         [first.status(), second.status()].contains(&StatusCode::CREATED)
@@ -392,13 +345,12 @@ async fn admin_can_reject_a_pending_locked_return_remotely() {
     .unwrap();
     let item = checkout_item(&app, member, component, 1).await;
     let admin = admin_session(&app).await;
-    let device = device_cookie(&app, &admin, "Return submit").await;
-    let kiosk = kiosk_member_cookie(&app, member, &device).await;
+    let member_sess = member_cookie(&app, member).await;
     let submitted = app
         .post_with_cookie(
             "/api/returns/locked",
             json!({ "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "reject-lr-1" }),
-            Some(&kiosk),
+            Some(&member_sess),
         )
         .await;
     let return_id = submitted.json()["entries"][0]["id"].as_str().unwrap();

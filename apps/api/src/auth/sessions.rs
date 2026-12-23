@@ -20,6 +20,10 @@ pub fn session_token(headers: &HeaderMap) -> Option<String> {
     cookie_value(headers, "nb_session")
 }
 
+pub fn session_token_hash(headers: &HeaderMap) -> Option<String> {
+    session_token(headers).map(|raw| super::tokens::hash_token(&raw))
+}
+
 /// The non-empty value of cookie `name`, if the request carries it.
 pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     let prefix = format!("{name}=");
@@ -69,6 +73,7 @@ pub async fn require_auth(
             "This account is disabled",
         ));
     }
+    let _ = redis.touch_user_session(&token_hash).await;
     Ok(AuthActor {
         user_id,
         email,

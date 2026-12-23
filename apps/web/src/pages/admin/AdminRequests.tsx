@@ -20,19 +20,14 @@ export default function AdminRequests() {
   const { idempotencyKey, resetKey } = useBasket()
   const [requests, setRequests] = useState<RequestRecord[]>([])
   const [drafts, setDrafts] = useState<Record<string, DecisionDraft>>({})
-  const [deviceAuthorized, setDeviceAuthorized] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
   const load = useCallback(async () => {
     try {
-      const [result, kiosk] = await Promise.all([
-        apiFetch<{ requests: RequestRecord[] }>('/admin/requests'),
-        apiFetch<{ authorized: boolean }>('/kiosk/status'),
-      ])
+      const result = await apiFetch<{ requests: RequestRecord[] }>('/admin/requests')
       setRequests(result.requests)
-      setDeviceAuthorized(kiosk.authorized)
       setError('')
     } catch {
       setError('Requests could not be loaded. Check your administrator session and try again.')
@@ -52,7 +47,7 @@ export default function AdminRequests() {
 
   async function confirm(entry: RequestRecord) {
     const draft = draftFor(entry)
-    if (!deviceAuthorized || entry.status !== 'PENDING' || busy) return
+    if (entry.status !== 'PENDING' || busy) return
     if (draft.overrideOverdue && !draft.overrideReason.trim()) {
       setError('Enter a reason before confirming with an overdue override.')
       return
@@ -98,10 +93,9 @@ export default function AdminRequests() {
 
   return (
     <>
-      <header className="admin-page-head"><div><div className="admin-eyebrow">LOCKED ITEM REQUESTS</div><h1>Request decisions</h1><p>Review requested quantities. Record physical handover only at an authorized lab PC.</p></div></header>
+      <header className="admin-page-head"><div><div className="admin-eyebrow">LOCKED ITEM REQUESTS</div><h1>Request decisions</h1><p>Review requested quantities and confirm handovers from any signed-in admin session.</p></div></header>
       {message && <div className="admin-message" role="status">{message}</div>}
       {error && <div className="admin-message error" role="alert">{error}</div>}
-      {!deviceAuthorized && <div className="review-remote-notice returns-remote-notice">You can inspect or reject requests from this browser. Confirming a handover requires an authorized lab PC.</div>}
       <section className="admin-card">
         {requests.length === 0 ? <p className="admin-muted">No locked item requests have been submitted.</p> : <div className="returns-list">{requests.map((entry) => {
           const draft = draftFor(entry)
@@ -112,9 +106,9 @@ export default function AdminRequests() {
             {entry.linkedCheckoutReference && <p className="admin-message">Checkout {entry.linkedCheckoutReference}</p>}
             {entry.rejectionReason && <p className="admin-message error">Reason: {entry.rejectionReason}</p>}
             {entry.status === 'PENDING' ? <div className="return-admin-actions">
-              <label className="request-override-check"><input checked={draft.overrideOverdue} disabled={!deviceAuthorized || busy !== null} onChange={(event) => updateDraft(entry, { overrideOverdue: event.target.checked })} type="checkbox" /> Override an overdue-loan block</label>
-              {draft.overrideOverdue && <label>Override reason<input disabled={!deviceAuthorized || busy !== null} maxLength={500} onChange={(event) => updateDraft(entry, { overrideReason: event.target.value })} placeholder="Reason required and recorded in the audit log" value={draft.overrideReason} /></label>}
-              <div className="admin-row-actions"><button className="admin-button compact-admin-button primary" disabled={!deviceAuthorized || busy !== null || (draft.overrideOverdue && !draft.overrideReason.trim())} onClick={() => void confirm(entry)} type="button">{busy === entry.id ? 'Saving…' : 'Confirm handover'}</button><input aria-label={`Rejection reason for ${entry.reference}`} disabled={busy !== null} maxLength={500} onChange={(event) => updateDraft(entry, { rejectReason: event.target.value })} placeholder="Reason to reject" value={draft.rejectReason} /><button className="admin-button compact-admin-button danger" disabled={busy !== null || !draft.rejectReason.trim()} onClick={() => void reject(entry)} type="button">Reject</button></div>
+              <label className="request-override-check"><input checked={draft.overrideOverdue} disabled={busy !== null} onChange={(event) => updateDraft(entry, { overrideOverdue: event.target.checked })} type="checkbox" /> Override an overdue-loan block</label>
+              {draft.overrideOverdue && <label>Override reason<input disabled={busy !== null} maxLength={500} onChange={(event) => updateDraft(entry, { overrideReason: event.target.value })} placeholder="Reason required and recorded in the audit log" value={draft.overrideReason} /></label>}
+              <div className="admin-row-actions"><button className="admin-button compact-admin-button primary" disabled={busy !== null || (draft.overrideOverdue && !draft.overrideReason.trim())} onClick={() => void confirm(entry)} type="button">{busy === entry.id ? 'Saving…' : 'Confirm handover'}</button><input aria-label={`Rejection reason for ${entry.reference}`} disabled={busy !== null} maxLength={500} onChange={(event) => updateDraft(entry, { rejectReason: event.target.value })} placeholder="Reason to reject" value={draft.rejectReason} /><button className="admin-button compact-admin-button danger" disabled={busy !== null || !draft.rejectReason.trim()} onClick={() => void reject(entry)} type="button">Reject</button></div>
             </div> : <p className="admin-muted">Decision recorded</p>}
           </article>
         })}</div>}

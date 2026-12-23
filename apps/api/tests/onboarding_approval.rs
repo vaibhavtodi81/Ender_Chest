@@ -3,7 +3,7 @@ mod common;
 use serde_json::json;
 
 #[tokio::test]
-async fn onboarding_reject_resubmit_and_approve_as_new_member_with_card() {
+async fn onboarding_reject_resubmit_and_approve_as_new_member() {
     let app = common::spawn_test_app().await;
     app.seed_member(
         "Existing member",
@@ -85,7 +85,7 @@ async fn onboarding_reject_resubmit_and_approve_as_new_member_with_card() {
     let approved = app
         .post_with_cookie(
             &format!("/api/admin/signups/{user_id}/approve"),
-            json!({ "mode": "create_new", "cardIdentifier": "04FFAA11" }),
+            json!({ "mode": "create_new" }),
             Some(&admin_cookie),
         )
         .await;
@@ -102,13 +102,6 @@ async fn onboarding_reject_resubmit_and_approve_as_new_member_with_card() {
         403
     );
 
-    let card_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM cards WHERE identifier = '04FFAA11' AND status = 'ACTIVE'",
-    )
-    .fetch_one(&app.pool)
-    .await
-    .unwrap();
-    assert_eq!(card_count, 1);
     let audit_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_logs WHERE action IN ('SIGNUP_APPROVED', 'SIGNUP_REJECTED')",
     )

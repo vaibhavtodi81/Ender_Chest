@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError, apiFetch } from '../../api'
 import { useBasket, type BasketGroup } from '../../context/BasketContext'
-import { clearKioskMember, getKioskMember } from '../kiosk/session'
 
 type Borrowing = {
   checkoutItemId: string
@@ -28,7 +27,6 @@ function returnGroup(storageType: Borrowing['storageType']): BasketGroup {
 
 export default function Returns() {
   const navigate = useNavigate()
-  const kioskMember = getKioskMember()
   const { clear, idempotencyKey, resetKey } = useBasket()
   const [borrowings, setBorrowings] = useState<BorrowingData | null>(null)
   const [history, setHistory] = useState<ReturnEntry[]>([])
@@ -66,7 +64,7 @@ export default function Returns() {
   }
 
   async function submit(line: Borrowing) {
-    if (!kioskMember || busy) return
+    if (busy) return
     const draft = draftFor(line)
     if (draft.working + draft.damaged < 1) {
       setError('Enter at least one working or damaged item to return.')
@@ -93,9 +91,7 @@ export default function Returns() {
       )
       setReceipt({ reference: result.entries[0].reference })
       resetKey(group)
-      clearKioskMember()
       clear()
-      void apiFetch('/kiosk/session/end', { method: 'POST', body: '{}' }).catch(() => undefined)
     } catch (reason) {
       setError(reason instanceof ApiError ? `${reason.code}: ${reason.message}` : 'The return result is uncertain. Retry without changing the quantities, or edit them to start a new attempt.')
     } finally {
@@ -104,13 +100,12 @@ export default function Returns() {
   }
 
   if (receipt) {
-    return <main className="member-page"><section aria-live="polite" className="checkout-receipt-card"><div className="admin-eyebrow">RETURN RECORDED</div><h1>Return submitted</h1><p>Your return reference is ready if the lab supervisor needs it.</p><strong>{receipt.reference}</strong><button className="admin-button primary" onClick={() => navigate('/kiosk', { replace: true })} type="button">Return to kiosk</button></section></main>
+    return <main className="member-page"><section aria-live="polite" className="checkout-receipt-card"><div className="admin-eyebrow">RETURN RECORDED</div><h1>Return submitted</h1><p>Your return reference is ready if the lab supervisor needs it.</p><strong>{receipt.reference}</strong><button className="admin-button primary" onClick={() => navigate('/my', { replace: true })} type="button">Back to member portal</button></section></main>
   }
 
   return (
     <main className="member-page">
-      <header className="member-page-head"><div><div className="admin-eyebrow">RETURN ITEMS</div><h1>Your current loans</h1><p>Record a physical return at the lab desk.</p></div><Link className="admin-button" to="/my">Back to member portal</Link></header>
-      {!kioskMember && <div className="review-remote-notice returns-remote-notice">Physical returns must be submitted on an authorized lab PC. You can review active loans and pending return decisions here.</div>}
+      <header className="member-page-head"><div><div className="admin-eyebrow">RETURN ITEMS</div><h1>Your current loans</h1><p>Record your returned items and their condition.</p></div><Link className="admin-button" to="/my">Back to member portal</Link></header>
       {error && <p className="admin-message error" role="alert">{error}</p>}
       <section className="admin-card member-loans-card"><h2>Active borrowings</h2>
         {!borrowings ? <p className="member-empty-state">Loading your loans…</p> : borrowings.lines.length === 0 ? <p className="member-empty-state">You have no outstanding loans.</p> : <div className="returns-list">{borrowings.lines.map((line) => {
@@ -119,7 +114,7 @@ export default function Returns() {
           return <article className="return-line-card" key={line.checkoutItemId}>
             <div className="return-line-heading"><div><span className="admin-eyebrow">{line.checkoutReference} · {line.storageType === 'LOCKED' ? 'LOCKED CABINET' : 'OPEN SHELF'}</span><h3>{line.componentName}</h3></div><span className={line.overdue ? 'admin-pill warning' : 'admin-pill'}>{line.overdue ? 'OVERDUE' : `${line.outstandingQuantity} ${line.unit} out`}</span></div>
             <p className="admin-muted">Due {new Date(line.dueAt).toLocaleDateString()} · {line.pendingReturnQuantity} {line.unit} already pending review</p>
-            {kioskMember && availableToReturn > 0 && <div className="return-submit-row"><label>Working<input aria-label={`Working quantity for ${line.componentName}`} disabled={busy !== null} max={availableToReturn} min="0" onChange={(event) => updateDraft(line, { working: Number(event.target.value) })} type="number" value={draft.working} /></label><label>Damaged<input aria-label={`Damaged quantity for ${line.componentName}`} disabled={busy !== null} max={availableToReturn} min="0" onChange={(event) => updateDraft(line, { damaged: Number(event.target.value) })} type="number" value={draft.damaged} /></label><label>Condition note<input disabled={busy !== null} maxLength={500} onChange={(event) => updateDraft(line, { note: event.target.value })} placeholder="Optional" value={draft.note} /></label><button className="admin-button primary" disabled={busy !== null || draft.working + draft.damaged < 1 || draft.working + draft.damaged > availableToReturn} onClick={() => void submit(line)} type="button">{busy === line.checkoutItemId ? 'Submitting…' : line.storageType === 'LOCKED' ? 'Submit locked return' : 'Record return'}</button></div>}
+            {availableToReturn > 0 && <div className="return-submit-row"><label>Working<input aria-label={`Working quantity for ${line.componentName}`} disabled={busy !== null} max={availableToReturn} min="0" onChange={(event) => updateDraft(line, { working: Number(event.target.value) })} type="number" value={draft.working} /></label><label>Damaged<input aria-label={`Damaged quantity for ${line.componentName}`} disabled={busy !== null} max={availableToReturn} min="0" onChange={(event) => updateDraft(line, { damaged: Number(event.target.value) })} type="number" value={draft.damaged} /></label><label>Condition note<input disabled={busy !== null} maxLength={500} onChange={(event) => updateDraft(line, { note: event.target.value })} placeholder="Optional" value={draft.note} /></label><button className="admin-button primary" disabled={busy !== null || draft.working + draft.damaged < 1 || draft.working + draft.damaged > availableToReturn} onClick={() => void submit(line)} type="button">{busy === line.checkoutItemId ? 'Submitting…' : line.storageType === 'LOCKED' ? 'Submit locked return' : 'Record return'}</button></div>}
             {line.pendingReturnQuantity > 0 && <p className="review-next-step">{line.pendingReturnQuantity} {line.unit} is waiting for an inventory manager’s decision.</p>}
           </article>
         })}</div>}

@@ -38,18 +38,6 @@ async fn admin_session(app: &common::TestApp) -> String {
     format!("nb_session={raw_token}")
 }
 
-async fn admin_kiosk_cookie(app: &common::TestApp, admin: &str) -> String {
-    let response = app
-        .post_with_cookie(
-            "/api/admin/kiosk-devices",
-            json!({ "label": format!("Consumable kiosk {}", Uuid::new_v4()) }),
-            Some(admin),
-        )
-        .await;
-    assert_eq!(response.status(), StatusCode::CREATED);
-    response.cookie("nb_kiosk_device")
-}
-
 async fn component_with_stock(
     app: &common::TestApp,
     category: Uuid,
@@ -130,31 +118,18 @@ async fn seed_checkout_item(
 }
 
 #[tokio::test]
-async fn consumables_enforce_device_threshold_and_overdue_rules() {
+async fn consumables_enforce_threshold_and_overdue_rules() {
     let app = common::spawn_test_app().await;
     let member = app.seed_member("Leo", "NB-90", Some("leo@club.edu")).await;
-    let remote = member_session(&app, member, "leo@club.edu").await;
-    let admin = admin_session(&app).await;
-    let device = admin_kiosk_cookie(&app, &admin).await;
-    let kiosk_member = format!("{remote}; {device}");
+    let member_cookie = member_session(&app, member, "leo@club.edu").await;
     let category = app.seed_category("Consumables").await;
     let ties = component_with_stock(&app, category, "Zip ties", "CONSUMABLE", Some(10), 200).await;
-
-    let remote_take = app
-        .post_with_cookie(
-            "/api/consumption",
-            json!({ "componentId": ties, "quantity": 10, "idempotencyKey": "remote-take" }),
-            Some(&remote),
-        )
-        .await;
-    assert_eq!(remote_take.status(), StatusCode::FORBIDDEN);
-    assert_eq!(remote_take.json()["error"]["code"], "KIOSK_REQUIRED");
 
     let below = app
         .post_with_cookie(
             "/api/consumption",
             json!({ "componentId": ties, "quantity": 9, "idempotencyKey": "below-threshold" }),
-            Some(&kiosk_member),
+            Some(&member_cookie),
         )
         .await;
     assert_eq!(below.status(), StatusCode::BAD_REQUEST);
@@ -164,21 +139,18 @@ async fn consumables_enforce_device_threshold_and_overdue_rules() {
         .post_with_cookie(
             "/api/consumption",
             json!({ "componentId": ties, "quantity": 10, "idempotencyKey": "at-threshold" }),
-            Some(&kiosk_member),
+            Some(&member_cookie),
         )
         .await;
     assert_eq!(at.status(), StatusCode::CREATED, "{:?}", at.json());
-    assert_eq!(
-        at.json()["reference"].as_str().unwrap().starts_with("CON-"),
-        true
-    );
+    assert!(at.json()["reference"].as_str().unwrap().starts_with("CON-"));
     assert_eq!(at.json()["quantity"], 10);
     assert_eq!(at.header("cache-control"), Some("no-store"));
     let replay = app
         .post_with_cookie(
             "/api/consumption",
             json!({ "componentId": ties, "quantity": 10, "idempotencyKey": "at-threshold" }),
-            Some(&kiosk_member),
+            Some(&member_cookie),
         )
         .await;
     assert_eq!(replay.json(), at.json());
@@ -194,7 +166,7 @@ async fn consumables_enforce_device_threshold_and_overdue_rules() {
         .post_with_cookie(
             "/api/consumption",
             json!({ "componentId": ties, "quantity": 15, "idempotencyKey": "above-threshold" }),
-            Some(&kiosk_member),
+            Some(&member_cookie),
         )
         .await;
     assert_eq!(above.status(), StatusCode::CREATED);
@@ -207,7 +179,7 @@ async fn consumables_enforce_device_threshold_and_overdue_rules() {
         .post_with_cookie(
             "/api/consumption",
             json!({ "componentId": ties, "quantity": 10, "idempotencyKey": "overdue-take" }),
-            Some(&kiosk_member),
+            Some(&member_cookie),
         )
         .await;
     assert_eq!(overdue.status(), StatusCode::CONFLICT);

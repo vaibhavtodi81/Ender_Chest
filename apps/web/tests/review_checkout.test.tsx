@@ -1,10 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { useEffect } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
 import { BasketProvider, useBasket, type BasketComponent } from '../src/context/BasketContext'
 import Review from '../src/pages/member/Review'
-import { clearKioskMember, setKioskMember } from '../src/pages/kiosk/session'
 
 const component: BasketComponent = {
   id: 'open-part-1',
@@ -23,9 +22,8 @@ function SeededReview() {
   return <Review />
 }
 
-it('submits the open group with its opaque key and shows a generic receipt', async () => {
+it('submits the open group with its opaque key from any signed-in session', async () => {
   sessionStorage.clear()
-  setKioskMember({ id: 'member-1', name: 'Sam', studentId: 'NB-40' }, 120)
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     if (String(input) === '/api/checkouts') {
       return new Response(JSON.stringify({
@@ -43,14 +41,11 @@ it('submits the open group with its opaque key and shows a generic receipt', asy
 
   expect(await screen.findByRole('heading', { name: 'Items checked out' })).toBeInTheDocument()
   expect(screen.getByText('CHK-AB12CD34EF')).toBeInTheDocument()
-  expect(screen.queryByText('Sam')).not.toBeInTheDocument()
   const checkoutCall = fetchSpy.mock.calls.find(([input]) => String(input) === '/api/checkouts')
   expect(checkoutCall).toBeDefined()
   const requestBody = JSON.parse(String(checkoutCall?.[1]?.body))
   expect(requestBody.lines).toEqual([{ componentId: component.id, quantity: 1 }])
   expect(requestBody.idempotencyKey).toMatch(/^[\da-f-]{36}$/)
   expect(sessionStorage.length).toBe(0)
-  await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('/api/kiosk/session/end', expect.any(Object)))
   fetchSpy.mockRestore()
-  clearKioskMember()
 })

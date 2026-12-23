@@ -25,10 +25,10 @@ function AdminNavIcon({ path }: { path: string }) {
 export function AdminLayout({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
 
-  async function returnToKiosk() {
+  async function signOut() {
     try {
       await apiFetch('/auth/logout', { method: 'POST', body: '{}' })
-      navigate('/kiosk', { replace: true })
+      navigate('/login', { replace: true })
     } catch {
       window.alert('Your admin session could not be cleared. Check the connection, then try again.')
     }
@@ -59,7 +59,7 @@ export function AdminLayout({ children }: { children?: ReactNode }) {
       <div className="admin-main-column">
         <header className="admin-topbar">
           <span className="admin-topbar-label">LAB OPERATIONS</span>
-          <div className="admin-topbar-actions"><span className="admin-live"><span aria-hidden="true" /> Inventory system</span><button className="admin-button compact-admin-button" onClick={() => void returnToKiosk()} type="button">Return to Kiosk</button></div>
+          <div className="admin-topbar-actions"><span className="admin-live"><span aria-hidden="true" /> Inventory system</span><button className="admin-button compact-admin-button" onClick={() => void signOut()} type="button">Sign out</button></div>
         </header>
         <main id="admin-main" className="admin-main" tabIndex={-1}>
           {children ?? <Outlet />}

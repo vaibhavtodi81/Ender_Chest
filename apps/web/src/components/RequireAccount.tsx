@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { apiFetch, ApiError, AUTH_FAILURE_EVENT, type AuthFailure } from '../api'
-import { getKioskMember } from '../pages/kiosk/session'
 
 type Account = { role: string; accountStatus: string; memberId: string | null }
 type AccountResponse = { user: Account }
@@ -9,7 +8,6 @@ type Access = 'admin' | 'member' | 'any' | 'onboarding' | 'pending'
 type SessionState =
   | { kind: 'loading' }
   | { kind: 'signed-out' }
-  | { kind: 'kiosk' }
   | { kind: 'denied'; message: string }
   | { kind: 'error' }
   | { kind: 'ready'; account: Account }
@@ -22,10 +20,6 @@ export function RequireAccount({ access, children }: { access: Access; children:
 
   useEffect(() => {
     let active = true
-    if (access === 'member' && getKioskMember()) {
-      setSession({ kind: 'kiosk' })
-      return () => { active = false }
-    }
     const handleAuthFailure = (event: Event) => {
       const failure = (event as CustomEvent<AuthFailure>).detail
       if (failure.status === 401) {
@@ -59,7 +53,6 @@ export function RequireAccount({ access, children }: { access: Access; children:
   if (session.kind === 'loading') {
     return <main className="route-loading" role="status">Checking your account…</main>
   }
-  if (session.kind === 'kiosk') return <>{children}</>
   if (session.kind === 'signed-out') {
     return <Navigate to="/login" replace state={{ from: location }} />
   }

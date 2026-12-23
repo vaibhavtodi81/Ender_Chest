@@ -148,51 +148,6 @@
 .admin-history-list p { margin: 7px 0 0; color: var(--admin-muted); }
 .admin-empty-cell { padding: 24px !important; color: var(--admin-muted); text-align: center !important; }
 .admin-topbar-actions { display: flex; align-items: center; gap: 14px; }
-.admin-kiosk-settings { margin-bottom: 17px; }
-.admin-kiosk-settings .admin-inline-form { max-width: 610px; margin: 12px 0 17px; }
-.admin-device-empty { margin-top: 14px; }
-.kiosk-shell { display: flex; min-height: 100vh; flex-direction: column; padding: 20px clamp(18px, 5vw, 68px) 18px; color: var(--admin-text); background: var(--admin-bg); }
-.kiosk-topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.kiosk-brand { display: flex; align-items: center; gap: 10px; color: var(--admin-text); font-size: 15px; font-weight: 760; }
-.kiosk-brand .brand-mark { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid var(--admin-teal); border-radius: 10px; color: var(--admin-teal); font-size: 19px; }
-.kiosk-brand .brand-subtitle { display: block; margin-top: 2px; color: var(--admin-muted); font-size: 8px; font-weight: 750; letter-spacing: .18em; }
-.kiosk-welcome-card, .kiosk-member-card { width: min(100%, 790px); margin: auto; padding: clamp(24px, 5vw, 52px); border: 1px solid var(--admin-border); border-radius: 18px; background: var(--admin-surface); box-shadow: var(--admin-shadow); }
-.kiosk-welcome-card h1, .kiosk-member-card h1 { margin: 9px 0 10px; font-size: clamp(34px, 6vw, 58px); letter-spacing: -.05em; line-height: 1.04; }
-.kiosk-welcome-card h1 span { color: var(--admin-teal); }
-.kiosk-welcome-card > p { max-width: 560px; color: var(--admin-muted); line-height: 1.65; }
-.kiosk-device-status, .kiosk-active-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 99px; color: var(--admin-teal); background: var(--admin-teal-soft); font-size: 11px; font-weight: 700; }
-.kiosk-device-status > span, .kiosk-active-pill > span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.kiosk-id-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; max-width: 560px; margin-top: 26px; }
-.kiosk-id-form label { display: grid; gap: 7px; color: var(--admin-muted); font-size: 11px; font-weight: 700; }
-.kiosk-id-form input { min-height: 46px; padding: 10px 12px; border: 1px solid var(--admin-border); border-radius: 8px; color: var(--admin-text); background: var(--admin-surface); font: inherit; font-size: 14px; }
-.kiosk-start-button { min-height: 46px; padding-inline: 19px; }
-.kiosk-dev-tap { margin-top: 14px; }
-.kiosk-progress { color: var(--admin-teal) !important; font-weight: 700; }
-.kiosk-privacy-note, .kiosk-footer { color: var(--admin-muted); font-size: 10px; }
-.kiosk-privacy-note { margin-top: 23px !important; }
-.kiosk-footer { align-self: center; }
-.kiosk-member-shell { gap: 20px; }
-.kiosk-member-card { margin-block: auto; }
-.kiosk-student-id { margin-top: 0; color: var(--admin-muted); font-size: 14px; }
-.kiosk-timeout-note { color: var(--admin-muted); font-size: 11px; }
-.kiosk-current-loans { margin-top: 20px; padding: 15px; border: 1px solid var(--admin-border); border-radius: 10px; background: var(--admin-bg); }
-.kiosk-loans-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.kiosk-loans-heading h2 { margin: 0; font-size: 14px; }
-.kiosk-loans-heading > span { color: var(--admin-muted); font-size: 11px; }
-.kiosk-loan-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.kiosk-loan-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-surface); }
-.kiosk-loan-list li > span:first-child { display: grid; gap: 3px; }
-.kiosk-loan-list small { color: var(--admin-muted); }
-.kiosk-overdue-warning { display: grid; gap: 4px; margin: 10px 0; padding: 11px; border: 1px solid var(--admin-amber); border-radius: 8px; color: var(--admin-text); background: var(--admin-amber-soft); font-size: 12px; }
-.kiosk-overdue-warning span { color: var(--admin-muted); }
-.kiosk-action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 24px 0; }
-.kiosk-action-grid article, .kiosk-action-button { display: grid; min-height: 116px; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--admin-border); border-radius: 10px; }
-.kiosk-action-button { color: var(--admin-text); background: var(--admin-surface); cursor: pointer; font: inherit; text-align: left; }
-.kiosk-action-button:hover { border-color: var(--admin-teal); background: var(--admin-teal-soft); }
-.kiosk-action-grid article span, .kiosk-action-button span { color: var(--admin-teal); font-size: 10px; font-weight: 800; }
-.kiosk-action-grid article strong, .kiosk-action-button strong { font-size: 12px; }
-.kiosk-action-grid article small, .kiosk-action-button small { color: var(--admin-muted); font-size: 10px; line-height: 1.5; }
-.kiosk-end-button { min-height: 44px; padding-inline: 20px; }
 .member-page { max-width: 1260px; margin: 0 auto; padding: 34px; color: var(--admin-text); }
 .member-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
 .member-page-head h1 { margin: 6px 0; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.045em; line-height: 1.08; }
@@ -247,8 +202,6 @@
 .review-basket-line small { color: var(--admin-muted); }
 .review-basket-line label { display: grid; gap: 3px; color: var(--admin-muted); font-size: 9px; }
 .review-next-step { margin: 0; color: var(--admin-muted); font-size: 10px; }
-.kiosk-review-status { display: inline-flex; align-items: center; gap: 7px; color: var(--admin-teal); font-size: 11px; }
-.kiosk-review-status span { width: 7px; height: 7px; border-radius: 50%; background: var(--admin-teal); }
 .checkout-receipt-card { display: grid; justify-items: start; gap: 12px; max-width: 560px; margin: 8vh auto; padding: 28px; border: 1px solid var(--admin-border); border-radius: 14px; background: var(--admin-surface); box-shadow: var(--admin-shadow); }
 .checkout-receipt-card h1 { margin: 0; font-size: 30px; }
 .checkout-receipt-card p, .checkout-receipt-card span { margin: 0; color: var(--admin-muted); font-size: 12px; }
@@ -283,11 +236,11 @@
 @media (max-width: 580px) { .return-submit-row { grid-template-columns: 1fr 1fr; } .return-submit-row label:nth-child(3), .return-submit-row button { grid-column: 1 / -1; } .return-admin-actions { min-width: 200px; } }
 @media (max-width: 580px) { .admin-section-heading { align-items: stretch; flex-direction: column; } .admin-search { min-width: 0; } .admin-drawer { padding: 20px; } .admin-signup-actions { min-width: 240px; } }
 @media (max-width: 840px) { .component-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .review-group-grid { grid-template-columns: 1fr; } }
-@media (max-width: 580px) { .admin-topbar-actions { gap: 7px; } .admin-live { display: none; } .kiosk-id-form { grid-template-columns: 1fr; } .kiosk-action-grid { grid-template-columns: 1fr; } .kiosk-action-grid article, .kiosk-action-button { min-height: 0; } .kiosk-loan-list li { align-items: flex-start; flex-direction: column; } .member-page { padding: 22px 18px; } .member-page-head { flex-direction: column; } .member-filter-bar { grid-template-columns: 1fr 1fr; } .component-grid { grid-template-columns: 1fr; } .member-summary-grid { grid-template-columns: 1fr; } .member-history-columns { grid-template-columns: 1fr; } .review-basket-line { grid-template-columns: minmax(0, 1fr) 58px auto; } }
+@media (max-width: 580px) { .admin-topbar-actions { gap: 7px; } .admin-live { display: none; } .member-page { padding: 22px 18px; } .member-page-head { flex-direction: column; } .member-filter-bar { grid-template-columns: 1fr 1fr; } .component-grid { grid-template-columns: 1fr; } .member-summary-grid { grid-template-columns: 1fr; } .member-history-columns { grid-template-columns: 1fr; } .review-basket-line { grid-template-columns: minmax(0, 1fr) 58px auto; } }
 @media (max-width: 840px) { .admin-shell { grid-template-columns: 76px minmax(0, 1fr); } .admin-sidebar { padding-inline: 9px; } .admin-logo { justify-content: center; padding-inline: 0; } .admin-logo > span, .admin-sidebar-heading, .admin-nav-label, .admin-nav-link { font-size: 0; } .admin-nav-link { justify-content: center; padding: 8px; } .admin-nav-indicator { display: grid; width: 23px; height: 23px; place-items: center; border: 0; font-size: 10px; font-weight: 800; } .admin-sidebar-bottom .theme-toggle { justify-content: center; padding-inline: 7px; font-size: 0; } .theme-toggle span:first-child { font-size: 17px; } .admin-topbar { padding-inline: 20px; } .admin-main { padding: 22px 18px; } }
 @media (max-width: 580px) { .admin-grid.stats, .admin-grid.two { grid-template-columns: 1fr; } .admin-sidebar { min-height: 100vh; } .admin-topbar-label { font-size: 9px; } .admin-live { font-size: 0; } .admin-form-row { grid-template-columns: 1fr; } .admin-page-head { flex-direction: column; } }
 
-/* Product-wide dashboard, kiosk, and member system */
+/* Product-wide dashboard and member system */
 .admin-shell { grid-template-columns: 256px minmax(0, 1fr); font-size: 14px; }
 .admin-sidebar { padding: 22px 16px; background: var(--admin-sidebar); }
 .admin-logo { min-height: 44px; padding: 3px 9px 25px; text-decoration: none; }
@@ -407,11 +360,8 @@
 .return-submit-row label, .return-admin-actions label, .issue-report-form label, .issue-admin-decision label { color: var(--admin-text); font-size: 11px; }
 .return-submit-row input, .return-admin-actions input, .issue-report-form input, .issue-report-form select, .issue-report-form textarea, .issue-admin-decision select, .issue-admin-decision textarea { min-height: 42px; border-radius: 5px; font-size: 12px; }
 .checkout-receipt-card { padding: 34px; border-radius: 9px; }
-.kiosk-shell { padding: 22px clamp(20px, 5vw, 70px); }
-.kiosk-welcome-card, .kiosk-member-card { border-radius: 10px; }
-.kiosk-action-grid article, .kiosk-action-button { border-radius: 7px; }
-.kiosk-action-grid article strong, .kiosk-action-button strong { font-size: 14px; }
-.kiosk-action-grid article small, .kiosk-action-button small { font-size: 12px; }
+
+.sessions-card { margin-top: 17px; }
 
 @media (max-width: 1100px) {
   .admin-shell { grid-template-columns: 78px minmax(0, 1fr); }

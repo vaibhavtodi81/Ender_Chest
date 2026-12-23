@@ -15,8 +15,7 @@ export function MemberLayout() {
       <a className="skip-link" href="#member-main">Skip to main content</a>
       <header className="member-topbar">
         <Link className="member-brand" to="/">
-          <span className="brand-mark" aria-hidden="true">N</span>
-          <span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span>
+          <img alt="NewtonBotics" className="brand-logo-img" src="/newtonbotics-logo.png" />
         </Link>
         <nav aria-label="Member navigation" className="member-nav">
           {memberLinks.map(({ label, to }) => <NavLink end key={to} to={to}>{label}</NavLink>)}

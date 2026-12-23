@@ -217,7 +217,7 @@ async fn smtp_outage_does_not_fail_requests_that_already_committed() {
     let invited = app
         .post_with_cookie(
             "/api/admin/users",
-            json!({ "email": "invitee@nst.rishihood.edu.in", "name": "Invitee", "role": "USER" }),
+            json!({ "email": "invitee@nst.rishihood.edu.in", "name": "Invitee", "role": "MEMBER" }),
             Some(&admin),
         )
         .await;

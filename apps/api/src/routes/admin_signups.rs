@@ -18,7 +18,6 @@ use crate::{
     },
     error::AppError,
     mailer::EmailMessage,
-    services::members,
 };
 
 #[derive(Deserialize)]
@@ -31,7 +30,6 @@ struct SignupsQuery {
 struct ApproveBody {
     mode: String,
     existing_member_id: Option<Uuid>,
-    card_identifier: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -119,11 +117,6 @@ async fn approve(
             "Approval mode must be create_new or link_existing",
         ));
     }
-    let card_identifier = body
-        .card_identifier
-        .as_deref()
-        .map(members::normalize_card_identifier)
-        .transpose()?;
     let mut tx = state.pool.begin().await.map_err(db_error)?;
     let signup: Option<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
         "SELECT email, pending_name, pending_student_id, account_status::text \
@@ -231,16 +224,6 @@ async fn approve(
         _ => unreachable!(),
     };
 
-    let card_id = if let Some(identifier) = card_identifier.as_deref() {
-        Some(
-            members::link_card(&mut tx, member_id, identifier, actor.user_id)
-                .await?
-                .id,
-        )
-    } else {
-        None
-    };
-
     sqlx::query(
         "UPDATE user_accounts SET name = $2, member_id = $3, account_status = 'ACTIVE', \
          pending_name = NULL, pending_student_id = NULL, rejection_reason = NULL, updated_at = now() \
@@ -258,7 +241,7 @@ async fn approve(
         "SIGNUP_APPROVED",
         user_id,
         None,
-        json!({ "mode": body.mode, "memberId": member_id, "cardId": card_id }),
+        json!({ "mode": body.mode, "memberId": member_id }),
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
@@ -267,13 +250,19 @@ async fn approve(
     let email_sent = state
         .mailer
         .send(EmailMessage {
+            from: (!state.config.welcome_email_from.is_empty())
+                .then(|| state.config.welcome_email_from.clone()),
             to: email,
             subject: "Your NewtonBotics membership is approved".into(),
             text: "Your NewtonBotics account is active. Sign in to browse the lab inventory."
                 .into(),
-            html:
-                "<p>Your NewtonBotics account is active. Sign in to browse the lab inventory.</p>"
-                    .into(),
+            html: crate::email_templates::render_email_html(
+                "MEMBERSHIP APPROVED",
+                "Welcome to NewtonBotics Lab",
+                "<p style=\"margin:0;\">Your NewtonBotics account is now active. You can sign in to browse the lab inventory, check out open-shelf parts, and request locked components.</p>",
+                Some(("Open NewtonBotics", &state.config.app_base_url)),
+                "NewtonBotics Robotics Lab · Inventory System",
+            ),
         })
         .await
         .map_err(|error| tracing::error!(%error, "approval email could not be delivered"))
@@ -281,7 +270,6 @@ async fn approve(
     Ok(Json(json!({
         "accountStatus": "ACTIVE",
         "memberId": member_id,
-        "cardId": card_id,
         "emailSent": email_sent,
     })))
 }
@@ -339,10 +327,20 @@ async fn reject(
     let email_sent = state
         .mailer
         .send(EmailMessage {
+            from: None,
             to: email,
             subject: "NewtonBotics onboarding needs an update".into(),
             text: format!("Your onboarding request was not approved yet: {reason}. Sign in to edit and resubmit your details."),
-            html: format!("<p>Your onboarding request was not approved yet:</p><p>{}</p><p>Sign in to edit and resubmit your details.</p>", escape_html(reason)),
+            html: crate::email_templates::render_email_html(
+                "ONBOARDING UPDATE",
+                "Your onboarding request needs an update",
+                &format!(
+                    "<p style=\"margin:0 0 12px;\">Your onboarding request was not approved yet:</p><p style=\"margin:0;padding:12px 14px;border-left:3px solid #b45309;background:#fef8ec;color:#16231f;\">{}</p>",
+                    escape_html(reason)
+                ),
+                Some(("Update and resubmit", &state.config.app_base_url)),
+                "Sign in to update your details and resubmit for approval.",
+            ),
         })
         .await
         .map_err(|error| tracing::error!(%error, "rejection email could not be delivered"))
@@ -408,7 +406,7 @@ fn db_or_conflict(error: sqlx::Error) -> AppError {
         .as_deref()
         == Some("23505")
     {
-        state_conflict("A member, card, or account identifier is already in use")
+        state_conflict("A member or account identifier is already in use")
     } else {
         db_error(error)
     }

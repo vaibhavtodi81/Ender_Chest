@@ -6,7 +6,7 @@ async fn invite(app: &common::TestApp, admin: &str, email: &str) -> (String, uui
     let created = app
         .post_with_cookie(
             "/api/admin/users",
-            serde_json::json!({ "email": email, "name": "Invited User", "role": "USER" }),
+            serde_json::json!({ "email": email, "name": "Invited User", "role": "MEMBER" }),
             Some(admin),
         )
         .await;
@@ -47,16 +47,15 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
     let settings = app.get_with_cookie("/api/admin/settings", &admin).await;
     assert_eq!(settings.status(), StatusCode::OK);
     assert_eq!(settings.json()["defaultLoanDays"], 14);
-    assert_eq!(settings.json()["kioskTimeoutSeconds"], 120);
     assert_eq!(
         app.patch_with_cookie(
             "/api/admin/settings",
             &admin,
-            serde_json::json!({ "defaultLoanDays": 21, "kioskTimeoutSeconds": 300 }),
+            serde_json::json!({ "defaultLoanDays": 21 }),
         )
         .await
         .json(),
-        &serde_json::json!({ "defaultLoanDays": 21, "kioskTimeoutSeconds": 300 })
+        &serde_json::json!({ "defaultLoanDays": 21 })
     );
     let refreshed = app.get_with_cookie("/api/admin/overview", &admin).await;
     assert!(
@@ -80,7 +79,7 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
     let created = app
         .post_with_cookie(
             "/api/admin/users",
-            serde_json::json!({ "email": "core@nst.rishihood.edu.in", "name": "Core", "role": "USER" }),
+            serde_json::json!({ "email": "core@nst.rishihood.edu.in", "name": "Core", "role": "MEMBER" }),
             Some(&admin),
         )
         .await;
@@ -161,7 +160,7 @@ async fn overview_settings_and_invite_lifecycle_are_admin_controlled() {
         .await;
     assert_eq!(redeemed.status(), StatusCode::OK);
     assert_eq!(redeemed.json()["user"]["accountStatus"], "ACTIVE");
-    assert_eq!(redeemed.json()["user"]["role"], "USER");
+    assert_eq!(redeemed.json()["user"]["role"], "MEMBER");
     assert_eq!(
         app.post(
             "/api/auth/invite/redeem",
@@ -287,7 +286,7 @@ async fn invite_resend_cancel_expiry_binding_and_rate_limit_are_enforced() {
 async fn dashboard_and_user_controls_require_admin_and_log_test_email() {
     let app = common::spawn_test_app().await;
     let admin = app.login_seeded_admin().await;
-    let user = app.login_user_with_role("USER").await;
+    let user = app.login_user_with_role("MEMBER").await;
     for path in [
         "/api/admin/overview",
         "/api/admin/settings",

@@ -23,47 +23,8 @@ async fn seed_member_session(app: &common::TestApp, member_id: Uuid, email: &str
     format!("nb_session={raw_token}")
 }
 
-async fn authorized_kiosk_session(app: &common::TestApp, member_id: Uuid) -> String {
-    let admin_id = app
-        .seed_admin_user(
-            &format!("checkout-admin-{}@club.edu", Uuid::new_v4()),
-            "Checkout Admin",
-        )
-        .await;
-    let (admin_token, admin_token_hash) = newtonbotics_api::auth::tokens::generate_opaque_token();
-    app.redis
-        .put_user_session(&admin_token_hash, admin_id, 3600)
-        .await
-        .unwrap();
-    let admin = format!("nb_session={admin_token}");
-    let device = app
-        .post_with_cookie(
-            "/api/admin/kiosk-devices",
-            json!({ "label": format!("Checkout kiosk {member_id}") }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(device.status(), StatusCode::CREATED, "{:?}", device.json());
-    let device_cookie = device.cookie("nb_kiosk_device");
-    let student_id: String = sqlx::query_scalar("SELECT student_id FROM members WHERE id = $1")
-        .bind(member_id)
-        .fetch_one(&app.pool)
-        .await
-        .unwrap();
-    let identified = app
-        .post_with_cookie(
-            "/api/kiosk/identify",
-            json!({ "identifier": student_id, "mode": "studentId" }),
-            Some(&device_cookie),
-        )
-        .await;
-    assert_eq!(
-        identified.status(),
-        StatusCode::OK,
-        "{:?}",
-        identified.json()
-    );
-    format!("{device_cookie}; {}", identified.cookie("nb_kiosk"))
+async fn authorized_member_session(app: &common::TestApp, member_id: Uuid) -> String {
+    seed_member_session(app, member_id, &format!("checkout-{member_id}@club.edu")).await
 }
 
 async fn stock_balance(app: &common::TestApp, component_id: Uuid) -> (i32, i32, i32) {
@@ -95,16 +56,21 @@ async fn submit_checkout(
 }
 
 #[tokio::test]
-async fn remote_checkout_without_kiosk_device_is_blocked_with_403() {
+async fn unauthenticated_checkout_is_blocked_with_401() {
     let app = common::spawn_test_app().await;
-    let member = app.seed_member("Rem", "NB-60", Some("rem@club.edu")).await;
-    let cookie = seed_member_session(&app, member, "rem@club.edu").await;
     let category = app.seed_category("Cables").await;
     let component = app.seed_component_with_stock(category, "Jumper", 5).await;
 
-    let response = submit_checkout(&app, &cookie, component, 1, "remote-checkout-1").await;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert_eq!(response.json()["error"]["code"], "KIOSK_REQUIRED");
+    let response = app
+        .post(
+            "/api/checkouts",
+            json!({
+                "lines": [{ "componentId": component, "quantity": 1 }],
+                "idempotencyKey": "unauth-checkout-1",
+            }),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     app.cleanup().await.expect("test schema is removed");
 }
 
@@ -121,8 +87,8 @@ async fn concurrent_checkout_last_unit_has_one_winner_and_idempotency_replays_or
         .execute(&app.pool)
         .await
         .unwrap();
-    let cookie1 = authorized_kiosk_session(&app, member1).await;
-    let cookie2 = authorized_kiosk_session(&app, member2).await;
+    let cookie1 = authorized_member_session(&app, member1).await;
+    let cookie2 = authorized_member_session(&app, member2).await;
     app.redis
         .cache_set("catalog", &json!({ "stale": true }), Some(60))
         .await
@@ -210,7 +176,7 @@ async fn checkout_rejects_empty_non_open_non_returnable_and_nonpositive_lines() 
     let open = app
         .seed_component(category, "Wire", "RETURNABLE", "OPEN", 0, None)
         .await;
-    let cookie = authorized_kiosk_session(&app, member).await;
+    let cookie = authorized_member_session(&app, member).await;
 
     let empty = app
         .post_with_cookie(
@@ -251,7 +217,7 @@ async fn overdue_member_cannot_open_another_checkout() {
     .execute(&app.pool)
     .await
     .unwrap();
-    let cookie = authorized_kiosk_session(&app, member).await;
+    let cookie = authorized_member_session(&app, member).await;
     let response = submit_checkout(&app, &cookie, requested_component, 1, "overdue-block").await;
     assert_eq!(response.status(), StatusCode::CONFLICT);
     assert_eq!(response.json()["error"]["code"], "OVERDUE_LOANS_BLOCK");

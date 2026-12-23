@@ -1,19 +1,9 @@
 use axum::http::StatusCode;
-use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{cache::RedisStore, error::AppError};
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CardRecord {
-    pub id: Uuid,
-    pub member_id: Uuid,
-    pub identifier: String,
-    pub status: String,
-}
 
 /// Takes a shared lock on the member row and requires it to be ACTIVE.
 ///
@@ -142,183 +132,6 @@ pub async fn update_member(
     .await
 }
 
-pub fn normalize_card_identifier(raw: &str) -> Result<String, AppError> {
-    let identifier = raw
-        .chars()
-        .filter(|character| {
-            *character != ':' && !character.is_whitespace() && !character.is_control()
-        })
-        .map(|character| character.to_ascii_uppercase())
-        .collect::<String>();
-    if identifier.is_empty() || identifier.chars().count() > 128 {
-        return Err(validation(
-            "Card identifier must contain 1 to 128 usable characters",
-        ));
-    }
-    Ok(identifier)
-}
-
-pub async fn link_card(
-    tx: &mut Transaction<'_, Postgres>,
-    member_id: Uuid,
-    raw_identifier: &str,
-    actor: Uuid,
-) -> Result<CardRecord, AppError> {
-    let identifier = normalize_card_identifier(raw_identifier)?;
-    let member_active: Option<bool> =
-        sqlx::query_scalar("SELECT status = 'ACTIVE' FROM members WHERE id = $1 FOR UPDATE")
-            .bind(member_id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(db_error)?;
-    if member_active != Some(true) {
-        return Err(not_found("Active member not found"));
-    }
-    let duplicate: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM cards WHERE identifier = $1 AND status = 'ACTIVE')",
-    )
-    .bind(&identifier)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(db_error)?;
-    if duplicate {
-        return Err(conflict("Card identifier is already active"));
-    }
-    let card = CardRecord {
-        id: Uuid::new_v4(),
-        member_id,
-        identifier,
-        status: "ACTIVE".into(),
-    };
-    sqlx::query(
-        "INSERT INTO cards (id, member_id, identifier, status) VALUES ($1, $2, $3, 'ACTIVE')",
-    )
-    .bind(card.id)
-    .bind(card.member_id)
-    .bind(&card.identifier)
-    .execute(&mut **tx)
-    .await
-    .map_err(db_or_conflict)?;
-    write_audit(
-        tx,
-        actor,
-        "CARD_LINKED",
-        &format!("cards:{}", card.id),
-        json!({ "memberId": member_id, "identifier": card.identifier }),
-    )
-    .await?;
-    Ok(card)
-}
-
-pub async fn replace_card(
-    tx: &mut Transaction<'_, Postgres>,
-    card_id: Uuid,
-    raw_identifier: &str,
-    actor: Uuid,
-) -> Result<CardRecord, AppError> {
-    let identifier = normalize_card_identifier(raw_identifier)?;
-    let old: Option<(Uuid, String, String)> = sqlx::query_as(
-        "SELECT member_id, identifier, status::text FROM cards WHERE id = $1 FOR UPDATE",
-    )
-    .bind(card_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(db_error)?;
-    let Some((member_id, old_identifier, status)) = old else {
-        return Err(not_found("Card not found"));
-    };
-    if status != "ACTIVE" {
-        return Err(conflict("Only an active card can be replaced"));
-    }
-    let member_active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM members WHERE id = $1 AND status = 'ACTIVE')",
-    )
-    .bind(member_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(db_error)?;
-    if !member_active {
-        return Err(conflict("A card cannot be replaced for an inactive member"));
-    }
-    if old_identifier == identifier {
-        return Err(conflict(
-            "Replacement card must have a different identifier",
-        ));
-    }
-    let duplicate: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM cards WHERE identifier = $1 AND status = 'ACTIVE' AND id <> $2)",
-    )
-    .bind(&identifier)
-    .bind(card_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(db_error)?;
-    if duplicate {
-        return Err(conflict("Card identifier is already active"));
-    }
-    sqlx::query("UPDATE cards SET status = 'REPLACED', replaced_at = now() WHERE id = $1")
-        .bind(card_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(db_error)?;
-    let replacement = CardRecord {
-        id: Uuid::new_v4(),
-        member_id,
-        identifier,
-        status: "ACTIVE".into(),
-    };
-    sqlx::query(
-        "INSERT INTO cards (id, member_id, identifier, status) VALUES ($1, $2, $3, 'ACTIVE')",
-    )
-    .bind(replacement.id)
-    .bind(member_id)
-    .bind(&replacement.identifier)
-    .execute(&mut **tx)
-    .await
-    .map_err(db_or_conflict)?;
-    write_audit(
-        tx,
-        actor,
-        "CARD_REPLACED",
-        &format!("cards:{card_id}"),
-        json!({ "memberId": member_id, "oldIdentifier": old_identifier, "newIdentifier": replacement.identifier, "replacementCardId": replacement.id }),
-    )
-    .await?;
-    Ok(replacement)
-}
-
-pub async fn revoke_card(
-    tx: &mut Transaction<'_, Postgres>,
-    card_id: Uuid,
-    actor: Uuid,
-) -> Result<(), AppError> {
-    let card: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT member_id, status::text FROM cards WHERE id = $1 FOR UPDATE")
-            .bind(card_id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(db_error)?;
-    let Some((member_id, status)) = card else {
-        return Err(not_found("Card not found"));
-    };
-    if status != "ACTIVE" {
-        return Err(conflict("Only an active card can be revoked"));
-    }
-    sqlx::query("UPDATE cards SET status = 'REVOKED' WHERE id = $1")
-        .bind(card_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(db_error)?;
-    write_audit(
-        tx,
-        actor,
-        "CARD_REVOKED",
-        &format!("cards:{card_id}"),
-        json!({ "memberId": member_id }),
-    )
-    .await
-}
-
 pub async fn deactivate_member(
     pool: &PgPool,
     redis: &RedisStore,
@@ -369,11 +182,6 @@ pub async fn deactivate_member(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-    sqlx::query("UPDATE cards SET status = 'REVOKED' WHERE member_id = $1 AND status = 'ACTIVE'")
-        .bind(member_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
     sqlx::query(
         "UPDATE requests SET status = 'CANCELLED' WHERE member_id = $1 AND status = 'PENDING'",
     )
@@ -404,10 +212,6 @@ pub async fn deactivate_member(
             .await
             .map_err(|_| AppError::unavailable("Session store is unavailable"))?;
     }
-    redis
-        .revoke_member_kiosk_sessions(member_id)
-        .await
-        .map_err(|_| AppError::unavailable("Session store is unavailable"))?;
     redis
         .cache_del("admin:overview")
         .await
@@ -492,7 +296,7 @@ fn db_or_conflict(error: sqlx::Error) -> AppError {
         .as_database_error()
         .is_some_and(|database| database.code().as_deref() == Some("23505"))
     {
-        conflict("A member or active card already uses this identifier")
+        conflict("A member already uses this identifier")
     } else {
         db_error(error)
     }

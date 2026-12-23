@@ -8,8 +8,8 @@ use serde::Deserialize;
 
 use crate::{
     AppState,
-    auth::kiosk::require_physical_custody_actor,
     error::AppError,
+    routes::catalog,
     services::checkout::{self, CheckoutLineInput, CheckoutReceipt},
 };
 
@@ -29,7 +29,7 @@ async fn create_checkout(
     headers: axum::http::HeaderMap,
     body: Result<Json<CheckoutInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CheckoutReceipt>), AppError> {
-    let actor = require_physical_custody_actor(&headers, &state.pool, &state.redis).await?;
+    let member_id = catalog::require_member_id(&headers, &state.pool, &state.redis).await?;
     let Json(input) = body.map_err(|_| {
         AppError::new(
             StatusCode::BAD_REQUEST,
@@ -38,13 +38,8 @@ async fn create_checkout(
         )
     })?;
     let mut tx = state.pool.begin().await.map_err(db_error)?;
-    let receipt = checkout::create_checkout(
-        &mut tx,
-        actor.member_id,
-        input.lines,
-        &input.idempotency_key,
-    )
-    .await?;
+    let receipt =
+        checkout::create_checkout(&mut tx, member_id, input.lines, &input.idempotency_key).await?;
     tx.commit().await.map_err(db_error)?;
     invalidate_caches(&state).await?;
     Ok((StatusCode::CREATED, Json(receipt)))

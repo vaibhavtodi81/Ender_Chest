@@ -1,6 +1,6 @@
 //! Regression tests for gaps found in the project-wide audit: audit-trail coverage for
 //! locked returns, actual-condition acceptance, close timestamps, component/category
-//! guards, member-deactivation races, kiosk cookie sliding, and cache hygiene.
+//! guards, member-deactivation races, and cache hygiene.
 
 mod common;
 
@@ -40,38 +40,31 @@ async fn admin_session(app: &common::TestApp, linked_member: Option<Uuid>) -> St
     session_for(app, admin_id).await
 }
 
-async fn authorize_device(app: &common::TestApp, admin: &str) -> String {
-    let response = app
-        .post_with_cookie(
-            "/api/admin/kiosk-devices",
-            json!({ "label": "Gap kiosk" }),
-            Some(admin),
-        )
-        .await;
-    assert_eq!(
-        response.status(),
-        StatusCode::CREATED,
-        "{:?}",
-        response.json()
-    );
-    response.cookie("nb_kiosk_device")
-}
-
-async fn identify(app: &common::TestApp, member_id: Uuid, device: &str) -> String {
-    let student_id: String = sqlx::query_scalar("SELECT student_id FROM members WHERE id = $1")
-        .bind(member_id)
-        .fetch_one(&app.pool)
-        .await
-        .unwrap();
-    let response = app
-        .post_with_cookie(
-            "/api/kiosk/identify",
-            json!({ "identifier": student_id, "mode": "studentId" }),
-            Some(device),
-        )
-        .await;
-    assert_eq!(response.status(), StatusCode::OK, "{:?}", response.json());
-    format!("{device}; {}", response.cookie("nb_kiosk"))
+async fn member_cookie(app: &common::TestApp, member_id: Uuid) -> String {
+    let existing: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM user_accounts WHERE member_id = $1")
+            .bind(member_id)
+            .fetch_optional(&app.pool)
+            .await
+            .unwrap();
+    let user_id = match existing {
+        Some(id) => id,
+        None => {
+            let id = Uuid::new_v4();
+            let email = format!("gap-member-{member_id}@club.edu");
+            sqlx::query(
+                "INSERT INTO user_accounts (id, email, email_verified, name, role, account_status, member_id) VALUES ($1, $2, true, 'Gap Member', 'MEMBER', 'ACTIVE', $3)",
+            )
+            .bind(id)
+            .bind(email)
+            .bind(member_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+            id
+        }
+    };
+    session_for(app, user_id).await
 }
 
 async fn borrowed_item(
@@ -110,7 +103,7 @@ async fn borrowed_item(
 
 async fn submit_locked_return(
     app: &common::TestApp,
-    kiosk: &str,
+    session_cookie: &str,
     item: Uuid,
     working: i32,
     damaged: i32,
@@ -123,7 +116,7 @@ async fn submit_locked_return(
                 "lines": [{ "checkoutItemId": item, "workingQuantity": working, "damagedQuantity": damaged }],
                 "idempotencyKey": key
             }),
-            Some(kiosk),
+            Some(session_cookie),
         )
         .await;
     assert_eq!(
@@ -155,28 +148,25 @@ async fn locked_return_decisions_are_audited_and_self_acceptance_is_flagged() {
     let (_, item) = borrowed_item(&app, category, member, "Scope", "LOCKED", 3).await;
     let linked_admin = admin_session(&app, Some(member)).await;
     let other_admin = admin_session(&app, None).await;
-    let device = authorize_device(&app, &other_admin).await;
-    let kiosk = identify(&app, member, &device).await;
+    let member_sess = member_cookie(&app, member).await;
 
-    let self_accepted = submit_locked_return(&app, &kiosk, item, 1, 0, "gap-r1").await;
-    let accepted = submit_locked_return(&app, &kiosk, item, 1, 0, "gap-r2").await;
-    let rejected = submit_locked_return(&app, &kiosk, item, 1, 0, "gap-r3").await;
+    let self_accepted = submit_locked_return(&app, &member_sess, item, 1, 0, "gap-r1").await;
+    let accepted = submit_locked_return(&app, &member_sess, item, 1, 0, "gap-r2").await;
+    let rejected = submit_locked_return(&app, &member_sess, item, 1, 0, "gap-r3").await;
 
-    let linked_cookie = format!("{linked_admin}; {device}");
     let response = app
         .post_with_cookie(
             &format!("/api/admin/returns/{self_accepted}/accept"),
             json!({ "workingQuantity": 1, "damagedQuantity": 0, "idempotencyKey": "gap-a1" }),
-            Some(&linked_cookie),
+            Some(&linked_admin),
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK, "{:?}", response.json());
-    let other_cookie = format!("{other_admin}; {device}");
     let response = app
         .post_with_cookie(
             &format!("/api/admin/returns/{accepted}/accept"),
             json!({ "workingQuantity": 1, "damagedQuantity": 0, "idempotencyKey": "gap-a2" }),
-            Some(&other_cookie),
+            Some(&other_admin),
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK, "{:?}", response.json());
@@ -218,16 +208,14 @@ async fn locked_return_acceptance_records_actual_condition_within_submitted_tota
     let category = app.seed_category("Probes").await;
     let (component, item) = borrowed_item(&app, category, member, "Probe", "LOCKED", 3).await;
     let admin = admin_session(&app, None).await;
-    let device = authorize_device(&app, &admin).await;
-    let kiosk = identify(&app, member, &device).await;
-    let admin_cookie = format!("{admin}; {device}");
+    let member_sess = member_cookie(&app, member).await;
 
-    let two_working = submit_locked_return(&app, &kiosk, item, 2, 0, "cond-1").await;
+    let two_working = submit_locked_return(&app, &member_sess, item, 2, 0, "cond-1").await;
     let shifted = app
         .post_with_cookie(
             &format!("/api/admin/returns/{two_working}/accept"),
             json!({ "workingQuantity": 1, "damagedQuantity": 1, "note": "One cracked", "idempotencyKey": "cond-a1" }),
-            Some(&admin_cookie),
+            Some(&admin),
         )
         .await;
     assert_eq!(shifted.status(), StatusCode::OK, "{:?}", shifted.json());
@@ -240,12 +228,12 @@ async fn locked_return_acceptance_records_actual_condition_within_submitted_tota
     .unwrap();
     assert_eq!(balance, (1, 1, 1, 3));
 
-    let one_submitted = submit_locked_return(&app, &kiosk, item, 1, 0, "cond-2").await;
+    let one_submitted = submit_locked_return(&app, &member_sess, item, 1, 0, "cond-2").await;
     let too_many = app
         .post_with_cookie(
             &format!("/api/admin/returns/{one_submitted}/accept"),
             json!({ "workingQuantity": 1, "damagedQuantity": 1, "idempotencyKey": "cond-a2" }),
-            Some(&admin_cookie),
+            Some(&admin),
         )
         .await;
     assert_eq!(
@@ -263,8 +251,7 @@ async fn returns_and_write_offs_stamp_decision_and_close_times() {
     let category = app.seed_category("Cables").await;
     let (_, item) = borrowed_item(&app, category, member, "Cable", "OPEN", 3).await;
     let admin = admin_session(&app, None).await;
-    let device = authorize_device(&app, &admin).await;
-    let kiosk = identify(&app, member, &device).await;
+    let member_sess = member_cookie(&app, member).await;
 
     let open_return = app
         .post_with_cookie(
@@ -273,7 +260,7 @@ async fn returns_and_write_offs_stamp_decision_and_close_times() {
                 "lines": [{ "checkoutItemId": item, "workingQuantity": 1, "damagedQuantity": 0 }],
                 "idempotencyKey": "open-1"
             }),
-            Some(&kiosk),
+            Some(&member_sess),
         )
         .await;
     assert_eq!(
@@ -450,30 +437,6 @@ async fn custody_transactions_refuse_a_member_deactivated_after_authentication()
     .await
     .expect_err("inactive members cannot file locked requests");
     assert_eq!(request.status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn kiosk_cookie_is_refreshed_by_member_reads_so_browsing_keeps_the_session() {
-    let app = common::spawn_test_app().await;
-    let member = app.seed_member("Nia", "GAP-6", Some("nia@club.edu")).await;
-    let admin = admin_session(&app, None).await;
-    let device = authorize_device(&app, &admin).await;
-    let kiosk = identify(&app, member, &device).await;
-
-    for path in ["/api/components", "/api/me/borrowings", "/api/me/returns"] {
-        let response = app.get_with_cookie(path, &kiosk).await;
-        assert_eq!(
-            response.status(),
-            StatusCode::OK,
-            "{path}: {:?}",
-            response.json()
-        );
-        let refreshed = response.cookie("nb_kiosk");
-        assert!(
-            refreshed.starts_with("nb_kiosk="),
-            "{path} refreshes the kiosk cookie"
-        );
-    }
 }
 
 #[tokio::test]

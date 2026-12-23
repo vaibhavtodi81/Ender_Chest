@@ -4,11 +4,11 @@ Guidance for AI coding agents and new contributors working in this repository. H
 
 ## What this is
 
-NewtonBotics Lab Inventory: a club lab tracks components, kiosk checkouts, returns, consumables, requests and issues.
+NewtonBotics Lab Inventory: a club lab tracks components, checkouts, returns, consumables, requests and issues.
 
 - `apps/api` — Rust (axum 0.8, sqlx, redis, webauthn-rs, lettre). Routes in `src/routes`, business logic in `src/services`, auth in `src/auth`, migrations in `migrations/`.
 - `apps/web` — React 19 + Vite + Tailwind, Vitest tests in `tests/` and `src/*.test.tsx`.
-- `e2e` — Playwright suite. `docs/operations` — deployment, Docker, backup/restore, reader, member guide.
+- `e2e` — Playwright suite. `docs/operations` — deployment, Docker, backup/restore, member guide.
 - Design spec: `docs/superpowers/specs/2026-12-22-newtonbotics-inventory-design.md`.
 
 ## Commands

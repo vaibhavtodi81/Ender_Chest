@@ -1,7 +1,6 @@
 pub mod admin_dashboard;
 pub mod admin_history;
 pub mod admin_inventory;
-pub mod admin_kiosk;
 pub mod admin_members;
 pub mod admin_signups;
 pub mod auth;
@@ -9,7 +8,6 @@ pub mod catalog;
 pub mod checkouts;
 pub mod consumption;
 pub mod issues;
-pub mod kiosk;
 pub mod media_exports;
 pub mod onboarding;
 pub mod requests;

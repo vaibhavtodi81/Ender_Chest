@@ -25,7 +25,6 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 struct SettingsPatch {
     default_loan_days: Option<i32>,
-    kiosk_timeout_seconds: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -198,35 +197,21 @@ async fn patch_settings(
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
     require_role(&actor, Role::Admin)?;
-    if body.default_loan_days.is_none() && body.kiosk_timeout_seconds.is_none() {
-        return Err(validation("Provide at least one setting"));
-    }
-    if body
+    let default_loan_days = body
         .default_loan_days
-        .is_some_and(|value| !(1..=365).contains(&value))
-    {
+        .ok_or_else(|| validation("Provide defaultLoanDays"))?;
+    if !(1..=365).contains(&default_loan_days) {
         return Err(validation("defaultLoanDays must be between 1 and 365"));
     }
-    if body
-        .kiosk_timeout_seconds
-        .is_some_and(|value| !(30..=600).contains(&value))
-    {
-        return Err(validation("kioskTimeoutSeconds must be between 30 and 600"));
-    }
     let mut tx = state.pool.begin().await.map_err(db_error)?;
-    if let Some(value) = body.default_loan_days {
-        set_setting(&mut tx, "default_loan_days", value).await?;
-    }
-    if let Some(value) = body.kiosk_timeout_seconds {
-        set_setting(&mut tx, "kiosk_timeout_seconds", value).await?;
-    }
+    set_setting(&mut tx, "default_loan_days", default_loan_days).await?;
     write_audit(
         &mut tx,
         actor.user_id,
         "SETTINGS_UPDATED",
         "app_settings",
         None,
-        json!({ "defaultLoanDays": body.default_loan_days, "kioskTimeoutSeconds": body.kiosk_timeout_seconds }),
+        json!({ "defaultLoanDays": default_loan_days }),
     )
     .await?;
     tx.commit().await.map_err(db_error)?;
@@ -235,27 +220,17 @@ async fn patch_settings(
 }
 
 async fn read_settings(state: &AppState) -> Result<Value, AppError> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT key, value FROM app_settings WHERE key IN ('default_loan_days', 'kiosk_timeout_seconds')",
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(db_error)?;
-    let mut default_loan_days = None;
-    let mut kiosk_timeout_seconds = None;
-    for (key, value) in rows {
-        let value = value
-            .parse::<i32>()
-            .map_err(|_| db_error(sqlx::Error::RowNotFound))?;
-        match key.as_str() {
-            "default_loan_days" => default_loan_days = Some(value),
-            "kiosk_timeout_seconds" => kiosk_timeout_seconds = Some(value),
-            _ => {}
-        }
-    }
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value FROM app_settings WHERE key = 'default_loan_days'")
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(db_error)?;
+    let default_loan_days = value
+        .ok_or_else(|| db_error(sqlx::Error::RowNotFound))?
+        .parse::<i32>()
+        .map_err(|_| db_error(sqlx::Error::RowNotFound))?;
     Ok(json!({
-        "defaultLoanDays": default_loan_days.ok_or_else(|| db_error(sqlx::Error::RowNotFound))?,
-        "kioskTimeoutSeconds": kiosk_timeout_seconds.ok_or_else(|| db_error(sqlx::Error::RowNotFound))?,
+        "defaultLoanDays": default_loan_days,
     }))
 }
 
@@ -281,7 +256,7 @@ async fn list_users(
     require_role(&actor, Role::Admin)?;
     let users: Vec<AdminUserRow> = sqlx::query_as(
         "SELECT id, email, name, role::text, account_status::text, created_at \
-         FROM user_accounts WHERE role IN ('ADMIN', 'USER') ORDER BY created_at, email, id LIMIT 1000",
+         FROM user_accounts WHERE role IN ('ADMIN', 'MEMBER') ORDER BY created_at, email, id LIMIT 1000",
     )
     .fetch_all(&state.pool)
     .await
@@ -376,7 +351,7 @@ async fn update_user(
     let Some((current_role, current_status)) = row else {
         return Err(not_found("User not found"));
     };
-    if !matches!(current_role.as_str(), "ADMIN" | "USER") {
+    if !matches!(current_role.as_str(), "ADMIN" | "MEMBER") {
         return Err(not_found("User not found"));
     }
     let role = body.role.as_deref().unwrap_or(&current_role);
@@ -537,10 +512,17 @@ async fn test_email(
     state
         .mailer
         .send(EmailMessage {
+            from: None,
             to: email.clone(),
             subject: "NewtonBotics test email".into(),
             text: "Your NewtonBotics email delivery is working.".into(),
-            html: "<p>Your NewtonBotics email delivery is working.</p>".into(),
+            html: crate::email_templates::render_email_html(
+                "SYSTEM CHECK",
+                "Email delivery is working",
+                "<p style=\"margin:0;\">Your NewtonBotics Lab Inventory email delivery is configured and working properly.</p>",
+                None,
+                "Sent from NewtonBotics Lab Inventory Settings.",
+            ),
         })
         .await
         .map_err(|_| AppError::unavailable("Email delivery is unavailable"))?;
@@ -589,13 +571,19 @@ async fn send_invite(state: &AppState, email: &str, raw_token: &str) -> bool {
     state
         .mailer
         .send(EmailMessage {
+            from: (!state.config.welcome_email_from.is_empty())
+                .then(|| state.config.welcome_email_from.clone()),
             to: email.to_owned(),
             subject: "Your NewtonBotics account invitation".into(),
             text: format!(
                 "Complete your NewtonBotics account setup: {link}\n\nThis link expires in 24 hours."
             ),
-            html: format!(
-                "<p>Complete your NewtonBotics account setup:</p><p><a href=\"{link}\">Set your password</a></p><p>This link expires in 24 hours.</p>"
+            html: crate::email_templates::render_email_html(
+                "LAB INVITATION",
+                "You're invited to NewtonBotics",
+                "<p style=\"margin:0;\">An administrator invited you to NewtonBotics Lab Inventory. Set your password below to activate your account.</p>",
+                Some(("Set your password", &link)),
+                "This invitation link is single-use and expires in 24 hours.",
             ),
         })
         .await
@@ -640,10 +628,10 @@ fn validate_name(name: &str) -> Result<String, AppError> {
 }
 
 fn validate_invite_role(role: &str) -> Result<(), AppError> {
-    if matches!(role, "ADMIN" | "USER") {
+    if matches!(role, "ADMIN" | "MEMBER") {
         Ok(())
     } else {
-        Err(validation("Invited role must be ADMIN or USER"))
+        Err(validation("Invited role must be ADMIN or MEMBER"))
     }
 }
 

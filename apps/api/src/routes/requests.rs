@@ -11,7 +11,6 @@ use uuid::Uuid;
 use crate::{
     AppState,
     auth::{
-        kiosk::require_kiosk_device,
         rbac::{Role, require_role},
         sessions::require_auth,
     },
@@ -115,7 +114,6 @@ async fn confirm_handover(
 ) -> Result<Response, AppError> {
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
     require_role(&actor, Role::Admin)?;
-    require_kiosk_device(&headers, &state.pool).await?;
     let Json(input) = body.map_err(|_| validation("Invalid handover confirmation"))?;
     let options = ConfirmOptions {
         override_overdue: input.override_overdue,

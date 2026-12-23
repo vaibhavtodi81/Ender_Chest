@@ -683,7 +683,7 @@ fn db_or_conflict(error: sqlx::Error) -> AppError {
         .as_deref()
         == Some("23505")
     {
-        state_conflict("A category, component, or card identifier is already in use")
+        state_conflict("A category or component identifier is already in use")
     } else {
         db_error(error)
     }

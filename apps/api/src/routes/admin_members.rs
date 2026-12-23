@@ -36,11 +36,6 @@ struct MemberPatchBody {
 }
 
 #[derive(Deserialize)]
-struct CardBody {
-    identifier: String,
-}
-
-#[derive(Deserialize)]
 struct MembersQuery {
     search: Option<String>,
     status: Option<String>,
@@ -53,11 +48,9 @@ type MemberListRow = (
     Option<String>,
     String,
     DateTime<Utc>,
-    Value,
     i64,
 );
 type MemberRow = (Uuid, String, String, Option<String>, String, DateTime<Utc>);
-type CardRow = (Uuid, String, String, DateTime<Utc>, Option<DateTime<Utc>>);
 type CheckoutRow = (Uuid, String, String, DateTime<Utc>, DateTime<Utc>);
 type CheckoutItemRow = (Uuid, String, String, i32, i32, i32, i32, i32);
 
@@ -68,9 +61,6 @@ pub fn router() -> Router<AppState> {
             "/api/admin/members/{id}",
             get(get_member).patch(update_member),
         )
-        .route("/api/admin/members/{id}/cards", post(link_card))
-        .route("/api/admin/cards/{id}/replace", post(replace_card))
-        .route("/api/admin/cards/{id}/revoke", post(revoke_card))
         .route(
             "/api/admin/members/{id}/deactivate",
             post(deactivate_member),
@@ -100,10 +90,6 @@ async fn list_members(
     }
     let rows: Vec<MemberListRow> = sqlx::query_as(
         "SELECT m.id, m.name, m.student_id, m.email, m.status::text, m.created_at, \
-         COALESCE((SELECT jsonb_agg(jsonb_build_object( \
-             'id', c.id, 'identifier', c.identifier, 'status', c.status::text, \
-             'enrolledAt', c.enrolled_at, 'replacedAt', c.replaced_at) ORDER BY c.enrolled_at DESC) \
-             FROM cards c WHERE c.member_id = m.id), '[]'::jsonb), \
          (SELECT COUNT(*) FROM checkouts co JOIN checkout_items ci ON ci.checkout_id = co.id \
           WHERE co.member_id = m.id AND co.status = 'OPEN' \
           AND ci.checked_out_quantity > ci.returned_working_quantity + ci.returned_damaged_quantity + ci.written_off_quantity) \
@@ -118,14 +104,13 @@ async fn list_members(
     .await
     .map_err(db_error)?;
     Ok(Json(
-        json!({ "members": rows.into_iter().map(|(id, name, student_id, email, status, created_at, cards, open_loans)| json!({
+        json!({ "members": rows.into_iter().map(|(id, name, student_id, email, status, created_at, open_loans)| json!({
         "id": id,
         "name": name,
         "studentId": student_id,
         "email": email,
         "status": status,
         "createdAt": created_at,
-        "cards": cards,
         "openLoans": open_loans,
     })).collect::<Vec<_>>() }),
     ))
@@ -148,13 +133,6 @@ async fn get_member(
     let Some((id, name, student_id, email, status, created_at)) = member else {
         return Err(not_found("Member not found"));
     };
-    let cards: Vec<CardRow> = sqlx::query_as(
-        "SELECT id, identifier, status::text, enrolled_at, replaced_at FROM cards WHERE member_id = $1 ORDER BY enrolled_at DESC, id",
-    )
-    .bind(member_id)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(db_error)?;
     let checkouts: Vec<CheckoutRow> = sqlx::query_as(
         "SELECT id, reference, status::text, due_at, created_at FROM checkouts WHERE member_id = $1 ORDER BY created_at DESC, id LIMIT 200",
     )
@@ -206,7 +184,6 @@ async fn get_member(
     }
     Ok(Json(json!({
         "member": { "id": id, "name": name, "studentId": student_id, "email": email, "status": status, "createdAt": created_at },
-        "cards": cards.into_iter().map(|(id, identifier, status, enrolled_at, replaced_at)| json!({ "id": id, "identifier": identifier, "status": status, "enrolledAt": enrolled_at, "replacedAt": replaced_at })).collect::<Vec<_>>(),
         "history": history,
     })))
 }
@@ -270,52 +247,6 @@ async fn update_member(
     tx.commit().await.map_err(db_error)?;
     invalidate_overview(&state).await?;
     Ok(Json(get_member_value(&state, member_id).await?))
-}
-
-async fn link_card(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(member_id): Path<Uuid>,
-    body: Result<Json<CardBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), AppError> {
-    let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
-    let actor = require_auth(&headers, &state.pool, &state.redis).await?;
-    require_role(&actor, Role::Admin)?;
-    let mut tx = state.pool.begin().await.map_err(db_error)?;
-    let card = members::link_card(&mut tx, member_id, &body.identifier, actor.user_id).await?;
-    tx.commit().await.map_err(db_error)?;
-    invalidate_overview(&state).await?;
-    Ok((StatusCode::CREATED, Json(json!(card))))
-}
-
-async fn replace_card(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(card_id): Path<Uuid>,
-    body: Result<Json<CardBody>, JsonRejection>,
-) -> Result<Json<Value>, AppError> {
-    let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
-    let actor = require_auth(&headers, &state.pool, &state.redis).await?;
-    require_role(&actor, Role::Admin)?;
-    let mut tx = state.pool.begin().await.map_err(db_error)?;
-    let card = members::replace_card(&mut tx, card_id, &body.identifier, actor.user_id).await?;
-    tx.commit().await.map_err(db_error)?;
-    invalidate_overview(&state).await?;
-    Ok(Json(json!(card)))
-}
-
-async fn revoke_card(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(card_id): Path<Uuid>,
-) -> Result<StatusCode, AppError> {
-    let actor = require_auth(&headers, &state.pool, &state.redis).await?;
-    require_role(&actor, Role::Admin)?;
-    let mut tx = state.pool.begin().await.map_err(db_error)?;
-    members::revoke_card(&mut tx, card_id, actor.user_id).await?;
-    tx.commit().await.map_err(db_error)?;
-    invalidate_overview(&state).await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn deactivate_member(

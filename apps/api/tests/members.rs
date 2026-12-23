@@ -3,7 +3,7 @@ mod common;
 use axum::http::StatusCode;
 
 #[tokio::test]
-async fn member_crud_card_canonicalization_and_replacement_work() {
+async fn member_crud_works() {
     let app = common::spawn_test_app().await;
     let admin = app.login_seeded_admin().await;
     let created = app
@@ -31,49 +31,12 @@ async fn member_crud_card_canonicalization_and_replacement_work() {
         .await;
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);
 
-    let card = app
-        .post_with_cookie(
-            &format!("/api/admin/members/{member_id}/cards"),
-            serde_json::json!({ "identifier": "04:99 88:77" }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(card.status(), StatusCode::CREATED);
-    assert_eq!(card.json()["identifier"], "04998877");
-    let card_id = card.json()["id"].as_str().unwrap();
-
-    let duplicate_card = app
-        .post_with_cookie(
-            &format!("/api/admin/members/{member_id}/cards"),
-            serde_json::json!({ "identifier": "04 99:88:77" }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(duplicate_card.status(), StatusCode::CONFLICT);
-
-    let replaced = app
-        .post_with_cookie(
-            &format!("/api/admin/cards/{card_id}/replace"),
-            serde_json::json!({ "identifier": "04:11:22:33" }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(replaced.status(), StatusCode::OK);
-    assert_eq!(replaced.json()["identifier"], "04112233");
-
     let detail = app
         .get_with_cookie(&format!("/api/admin/members/{member_id}"), &admin)
         .await;
     assert_eq!(detail.status(), StatusCode::OK);
     assert_eq!(detail.json()["member"]["name"], "Maya Rao");
-    assert_eq!(detail.json()["cards"].as_array().unwrap().len(), 2);
-    assert!(
-        detail.json()["cards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|card| card["status"] == "REPLACED")
-    );
+    assert!(detail.json().get("cards").is_none());
 
     let patched = app
         .patch_with_cookie(
@@ -109,15 +72,6 @@ async fn deactivation_waits_for_open_loans_and_pending_locked_returns_then_revok
         .await
         .expect("member session is stored");
     let user_cookie = format!("nb_session={session_token}");
-
-    let card = app
-        .post_with_cookie(
-            &format!("/api/admin/members/{member}/cards"),
-            serde_json::json!({ "identifier": "AA:BB:CC:DD" }),
-            Some(&admin),
-        )
-        .await;
-    assert_eq!(card.status(), StatusCode::CREATED);
 
     let category = app.seed_category("Motors").await;
     let open_component = app
@@ -237,12 +191,6 @@ async fn deactivation_waits_for_open_loans_and_pending_locked_returns_then_revok
             .fetch_one(&app.pool)
             .await
             .unwrap();
-    let card_status: String =
-        sqlx::query_scalar("SELECT status::text FROM cards WHERE member_id = $1")
-            .bind(member)
-            .fetch_one(&app.pool)
-            .await
-            .unwrap();
     let request_status: String =
         sqlx::query_scalar("SELECT status::text FROM requests WHERE id = $1")
             .bind(request_id)
@@ -251,7 +199,6 @@ async fn deactivation_waits_for_open_loans_and_pending_locked_returns_then_revok
             .unwrap();
     assert_eq!(member_status, "INACTIVE");
     assert_eq!(account_status, "DISABLED");
-    assert_eq!(card_status, "REVOKED");
     assert_eq!(request_status, "CANCELLED");
     assert!(
         app.redis

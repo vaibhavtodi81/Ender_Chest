@@ -19,6 +19,8 @@ pub struct Config {
     pub smtp_user: String,
     pub smtp_pass: String,
     pub smtp_from: String,
+    pub welcome_email_from: String,
+    pub brevo_api_key: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -43,8 +45,8 @@ impl Config {
         }
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5173".into());
-        // An unset APP_ENV defaults to development, which enables the dev-only simulate-tap
-        // route and drops the Secure cookie flag. A hosted https site must never run that way.
+        // An unset APP_ENV defaults to development, which drops the Secure cookie flag.
+        // A hosted https site must never run that way.
         if app_base_url.starts_with("https://") && app_env != "production" {
             return Err(ConfigError::InsecureEnvironment);
         }
@@ -79,6 +81,8 @@ impl Config {
             smtp_user: env::var("SMTP_USER").unwrap_or_default(),
             smtp_pass: env::var("SMTP_PASS").unwrap_or_default(),
             smtp_from: env::var("SMTP_FROM").unwrap_or_default(),
+            welcome_email_from: env::var("WELCOME_EMAIL_FROM").unwrap_or_default(),
+            brevo_api_key: env::var("BREVO_API_KEY").unwrap_or_default(),
         })
     }
 

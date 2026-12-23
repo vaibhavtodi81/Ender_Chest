@@ -8,7 +8,6 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Member,
-    User,
     Admin,
 }
 
@@ -16,7 +15,6 @@ impl Role {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Member => "MEMBER",
-            Self::User => "USER",
             Self::Admin => "ADMIN",
         }
     }

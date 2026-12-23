@@ -1,10 +1,11 @@
 use axum::{
     Json, Router,
-    extract::{Query, State, rejection::JsonRejection},
+    extract::{Path, Query, State, rejection::JsonRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
@@ -14,10 +15,11 @@ use crate::{
     AppState,
     auth::{
         password::{hash_password_async, verify_password_constant_time},
-        sessions::{require_active_auth, require_auth},
+        sessions::{require_active_auth, require_auth, session_token_hash},
         throttle::{ClientIp, enforce},
         tokens::{generate_opaque_token, hash_token},
     },
+    cache::SessionMetadata,
     error::AppError,
     mailer::EmailMessage,
 };
@@ -29,6 +31,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
+        .route("/api/auth/sessions", get(list_sessions))
+        .route("/api/auth/sessions/{id}", delete(revoke_session))
+        .route(
+            "/api/auth/sessions/revoke-others",
+            post(revoke_other_sessions),
+        )
         .route("/api/auth/magic-link", post(magic_link))
         .route("/api/auth/magic-link/redeem", post(redeem_magic_link))
         .route("/api/auth/forgot-password", post(forgot_password))
@@ -66,6 +74,11 @@ struct OAuthState {
 }
 
 #[derive(Deserialize)]
+struct GoogleStartQuery {
+    from: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct OAuthCallbackQuery {
     code: Option<String>,
     state: Option<String>,
@@ -74,12 +87,17 @@ struct OAuthCallbackQuery {
 
 /// Cookie that ties an OAuth round trip to the browser that started it (login-CSRF defence).
 const OAUTH_BINDING_COOKIE: &str = "nb_oauth_state";
+const OAUTH_ORIGIN_COOKIE: &str = "nb_oauth_origin";
 
 fn oauth_binding(raw_state: &str) -> String {
     hash_token(raw_state)
 }
 
-async fn google_start(State(state): State<AppState>, ip: ClientIp) -> Result<Response, AppError> {
+async fn google_start(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Query(query): Query<GoogleStartQuery>,
+) -> Result<Response, AppError> {
     enforce(&state, &ip, "google-start", None, 0).await?;
     let (raw_state, _) = generate_opaque_token();
     let (challenge, verifier) = crate::auth::oauth::create_pkce_pair();
@@ -116,6 +134,17 @@ async fn google_start(State(state): State<AppState>, ip: ClientIp) -> Result<Res
             oauth_binding(&raw_state)
         ))?,
     );
+    let origin_path = if matches!(query.from.as_deref(), Some("register" | "/register")) {
+        "/register"
+    } else {
+        "/login"
+    };
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        header_value(&format!(
+            "{OAUTH_ORIGIN_COOKIE}={origin_path}; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=600{secure}"
+        ))?,
+    );
     Ok(response)
 }
 
@@ -123,19 +152,33 @@ fn clear_oauth_binding_cookie() -> &'static str {
     "nb_oauth_state=; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=0"
 }
 
+fn clear_oauth_origin_cookie() -> &'static str {
+    "nb_oauth_origin=; Path=/api/auth/google; HttpOnly; SameSite=Lax; Max-Age=0"
+}
+
 async fn google_callback(
     State(state): State<AppState>,
+    ip: ClientIp,
     headers: HeaderMap,
     Query(query): Query<OAuthCallbackQuery>,
 ) -> Result<Response, AppError> {
-    match finish_google_callback(&state, &headers, query).await {
+    match finish_google_callback(&state, &ip, &headers, query).await {
         Ok(response) => Ok(response),
-        Err(error) => google_error_redirect(&state, error.code),
+        Err(error) => {
+            let origin_path =
+                match crate::auth::sessions::cookie_value(&headers, OAUTH_ORIGIN_COOKIE).as_deref()
+                {
+                    Some("/register") => "/register",
+                    _ => "/login",
+                };
+            google_error_redirect(&state, origin_path, error.code)
+        }
     }
 }
 
 async fn finish_google_callback(
     state: &AppState,
+    ip: &ClientIp,
     headers: &HeaderMap,
     query: OAuthCallbackQuery,
 ) -> Result<Response, AppError> {
@@ -194,7 +237,7 @@ async fn finish_google_callback(
     }
     let email = normalize_email(&google_user.email)?;
     let user_id = link_google_account(state, &google_user.sub, &email, &google_user.name).await?;
-    let (user, cookie) = create_session(state, user_id).await?;
+    let (user, cookie) = create_session(state, user_id, headers, &ip.0).await?;
     let destination = match user.account_status.as_str() {
         "ACTIVE" if user.role == "ADMIN" => "/admin",
         "ACTIVE" if user.member_id.is_some() => "/my",
@@ -214,10 +257,18 @@ async fn finish_google_callback(
         header::SET_COOKIE,
         HeaderValue::from_static(clear_oauth_binding_cookie()),
     );
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(clear_oauth_origin_cookie()),
+    );
     Ok(response)
 }
 
-fn google_error_redirect(state: &AppState, error_code: &str) -> Result<Response, AppError> {
+fn google_error_redirect(
+    state: &AppState,
+    origin_path: &str,
+    error_code: &str,
+) -> Result<Response, AppError> {
     let public_code = match error_code {
         "OAUTH_DENIED"
         | "EMAIL_UNVERIFIED"
@@ -228,7 +279,7 @@ fn google_error_redirect(state: &AppState, error_code: &str) -> Result<Response,
         _ => "OAUTH_FAILED",
     };
     let location = format!(
-        "{}/login?oauthError={public_code}",
+        "{}{origin_path}?oauthError={public_code}",
         state.config.app_base_url.trim_end_matches('/')
     );
     let mut response = Response::new(axum::body::Body::empty());
@@ -239,6 +290,10 @@ fn google_error_redirect(state: &AppState, error_code: &str) -> Result<Response,
     response.headers_mut().append(
         header::SET_COOKIE,
         HeaderValue::from_static(clear_oauth_binding_cookie()),
+    );
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(clear_oauth_origin_cookie()),
     );
     Ok(response)
 }
@@ -512,6 +567,7 @@ async fn register(
 async fn verify_email(
     State(state): State<AppState>,
     ip: ClientIp,
+    headers: HeaderMap,
     body: Result<Json<VerifyEmailBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
@@ -589,7 +645,7 @@ async fn verify_email(
     consume_token(&mut tx, token_id).await?;
     tx.commit().await.map_err(db_unavailable)?;
 
-    let (user, cookie) = create_session(&state, user_id).await?;
+    let (user, cookie) = create_session(&state, user_id, &headers, &ip.0).await?;
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, header_value(&cookie)?);
     Ok((
@@ -602,6 +658,7 @@ async fn verify_email(
 async fn login(
     State(state): State<AppState>,
     ip: ClientIp,
+    headers: HeaderMap,
     body: Result<Json<LoginBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
@@ -624,7 +681,7 @@ async fn login(
     let (Some((user_id, ..)), true) = (row, password_ok) else {
         return Err(invalid_credentials());
     };
-    let (user, cookie) = create_session(&state, user_id).await?;
+    let (user, cookie) = create_session(&state, user_id, &headers, &ip.0).await?;
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, header_value(&cookie)?);
     Ok((StatusCode::OK, headers, Json(json!({ "user": user }))))
@@ -729,6 +786,7 @@ async fn magic_link(
 async fn redeem_magic_link(
     State(state): State<AppState>,
     ip: ClientIp,
+    headers: HeaderMap,
     body: Result<Json<TokenBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
@@ -797,7 +855,7 @@ async fn redeem_magic_link(
         return Err(forbidden("This account is disabled"));
     }
     tx.commit().await.map_err(db_unavailable)?;
-    let (user, cookie) = create_session(&state, user_id).await?;
+    let (user, cookie) = create_session(&state, user_id, &headers, &ip.0).await?;
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, header_value(&cookie)?);
     Ok((StatusCode::OK, headers, Json(json!({ "user": user }))))
@@ -876,6 +934,7 @@ async fn reset_password(
 async fn redeem_invite(
     State(state): State<AppState>,
     ip: ClientIp,
+    headers: HeaderMap,
     body: Result<Json<InviteRedeemBody>, JsonRejection>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let Json(body) = body.map_err(|_| validation("Invalid request body"))?;
@@ -945,7 +1004,7 @@ async fn redeem_invite(
         .cache_del("admin:overview")
         .await
         .map_err(|_| AppError::unavailable("Overview cache is unavailable"))?;
-    let (user, cookie) = create_session(&state, invited_user_id).await?;
+    let (user, cookie) = create_session(&state, invited_user_id, &headers, &ip.0).await?;
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, header_value(&cookie)?);
     Ok((StatusCode::OK, headers, Json(json!({ "user": user }))))
@@ -1000,7 +1059,74 @@ async fn change_password(
     ))
 }
 
-async fn create_session(state: &AppState, user_id: Uuid) -> Result<(PublicUser, String), AppError> {
+async fn list_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let actor = require_auth(&headers, &state.pool, &state.redis).await?;
+    let current_hash = session_token_hash(&headers);
+    let sessions = state
+        .redis
+        .list_user_sessions(actor.user_id, current_hash.as_deref())
+        .await
+        .map_err(|_| AppError::unavailable("Session store is unavailable"))?;
+    let mut response = Json(json!({ "sessions": sessions })).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+async fn revoke_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<String>,
+) -> Result<Response, AppError> {
+    let actor = require_auth(&headers, &state.pool, &state.redis).await?;
+    let current_hash = session_token_hash(&headers);
+    let revoked = state
+        .redis
+        .revoke_user_session_by_id(actor.user_id, &session_id, current_hash.as_deref())
+        .await
+        .map_err(|_| AppError::unavailable("Session store is unavailable"))?;
+    let Some(revoked_current) = revoked else {
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "NOT_FOUND",
+            "Session not found",
+        ));
+    };
+    let mut response =
+        Json(json!({ "ok": true, "revokedCurrent": revoked_current })).into_response();
+    if revoked_current {
+        response.headers_mut().insert(
+            header::SET_COOKIE,
+            header_value(&clear_session_cookie(&state))?,
+        );
+    }
+    Ok(response)
+}
+
+async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, AppError> {
+    let actor = require_auth(&headers, &state.pool, &state.redis).await?;
+    let current_hash = session_token_hash(&headers).ok_or_else(invalid_credentials)?;
+    let revoked_count = state
+        .redis
+        .revoke_other_user_sessions(actor.user_id, &current_hash)
+        .await
+        .map_err(|_| AppError::unavailable("Session store is unavailable"))?;
+    Ok(Json(json!({ "ok": true, "revokedCount": revoked_count })))
+}
+
+async fn create_session(
+    state: &AppState,
+    user_id: Uuid,
+    headers: &HeaderMap,
+    client_ip: &str,
+) -> Result<(PublicUser, String), AppError> {
     let user = user_by_id(state, user_id).await?;
     let ttl = if user.role == "ADMIN" {
         8 * 60 * 60
@@ -1008,9 +1134,25 @@ async fn create_session(state: &AppState, user_id: Uuid) -> Result<(PublicUser, 
         7 * 24 * 60 * 60
     };
     let (raw_token, token_hash) = generate_opaque_token();
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .chars()
+        .take(240)
+        .collect::<String>();
+    let now = Utc::now();
+    let meta = SessionMetadata {
+        id: Uuid::new_v4().to_string(),
+        device: summarize_user_agent(&user_agent),
+        user_agent,
+        ip: client_ip.to_owned(),
+        created_at: now,
+        last_seen_at: now,
+    };
     state
         .redis
-        .put_user_session(&token_hash, user_id, ttl)
+        .put_user_session_with_meta(&token_hash, user_id, ttl, &meta)
         .await
         .map_err(|_| AppError::unavailable("Session store is unavailable"))?;
     let secure = if state.config.app_env == "production" {
@@ -1026,10 +1168,49 @@ async fn create_session(state: &AppState, user_id: Uuid) -> Result<(PublicUser, 
 pub(crate) async fn create_session_cookie(
     state: &AppState,
     user_id: Uuid,
+    headers: &HeaderMap,
+    client_ip: &str,
 ) -> Result<String, AppError> {
-    create_session(state, user_id)
+    create_session(state, user_id, headers, client_ip)
         .await
         .map(|(_, cookie)| cookie)
+}
+
+fn summarize_user_agent(ua: &str) -> String {
+    if ua.trim().is_empty() {
+        return "Web browser".into();
+    }
+    let browser = if ua.contains("Edg/") {
+        "Edge"
+    } else if ua.contains("Chrome/") && !ua.contains("Chromium/") {
+        "Chrome"
+    } else if ua.contains("Firefox/") {
+        "Firefox"
+    } else if ua.contains("Safari/") && !ua.contains("Chrome/") {
+        "Safari"
+    } else if ua.contains("curl/") {
+        "curl"
+    } else {
+        "Browser"
+    };
+    let os = if ua.contains("iPhone") || ua.contains("iPad") {
+        "iOS"
+    } else if ua.contains("Android") {
+        "Android"
+    } else if ua.contains("Mac OS X") || ua.contains("Macintosh") {
+        "macOS"
+    } else if ua.contains("Windows") {
+        "Windows"
+    } else if ua.contains("Linux") {
+        "Linux"
+    } else {
+        ""
+    };
+    if os.is_empty() {
+        browser.into()
+    } else {
+        format!("{browser} on {os}")
+    }
 }
 
 async fn user_by_id(state: &AppState, user_id: Uuid) -> Result<PublicUser, AppError> {
@@ -1120,13 +1301,18 @@ fn queue_token_email(
         raw_token
     );
     let message = EmailMessage {
+        from: None,
         to: email.to_owned(),
         subject: subject.to_owned(),
         text: format!(
             "{action}: {link}\n\nThis link expires in 15 minutes. If you did not request it, you can ignore this email."
         ),
-        html: format!(
-            "<p>{action}:</p><p><a href=\"{link}\">Continue to NewtonBotics</a></p><p>This link expires in 15 minutes.</p>"
+        html: crate::email_templates::render_email_html(
+            "ACCOUNT SECURITY",
+            subject,
+            "<p style=\"margin:0;\">Use the button below to continue to your NewtonBotics Lab Inventory account.</p>",
+            Some((action, &link)),
+            "This link expires in 15 minutes. If you did not request it, you can safely ignore this email.",
         ),
     };
     let mailer = state.mailer.clone();

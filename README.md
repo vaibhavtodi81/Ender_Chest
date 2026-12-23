@@ -1,9 +1,8 @@
 # NewtonBotics Lab Inventory
 
-Inventory, loan, and kiosk system for the NewtonBotics robotics lab. It is a React web app backed by a Rust (Axum) API, PostgreSQL, and Redis.
+Inventory and loan system for the NewtonBotics robotics lab. It is a React web app backed by a Rust (Axum) API, PostgreSQL, and Redis.
 
-- **Member portal** (anywhere): browse the catalog, see your loans and due dates, request locked components, report issues, manage passkeys and password.
-- **Lab-PC kiosk** (authorized browser only): card tap or student-ID fallback, open checkouts, consumable takes, and returns.
+- **Member portal** (anywhere): browse the catalog, check out open-shelf parts, take consumables, submit returns, see your loans and due dates, request locked components, report issues, manage passkeys and password.
 - **Admin workspace** (`/admin`): inventory, members and signup approvals, locked requests and returns, overdue follow-up, issues, transaction history, reconciliation, settings.
 
 The full behaviour contract is in [`docs/superpowers/specs/2026-12-22-newtonbotics-inventory-design.md`](docs/superpowers/specs/2026-12-22-newtonbotics-inventory-design.md).
@@ -17,7 +16,7 @@ New accounts must use `@nst.rishihood.edu.in` or an address on a subdomain of `r
 | `apps/api` | Rust API (`src/routes`, `src/services`, `src/auth`), SQL migrations, integration tests |
 | `apps/web` | React + Vite + Tailwind app and Vitest tests |
 | `e2e` | Playwright end-to-end suite |
-| `docs/operations` | Deployment, backup/restore, reader setup, and member guide |
+| `docs/operations` | Deployment, backup/restore, and member guide |
 | `docs/superpowers` | Design spec and implementation plan |
 
 ## Local setup
@@ -51,7 +50,9 @@ All settings are environment variables (see `.env.example`).
 | `STATIC_DIR` | Built web app served by the API (unknown non-API paths return `index.html`) | `apps/web/dist` |
 | `TRUST_PROXY_HEADERS` | `true` only when every request arrives through your own reverse proxy: the right-most `X-Forwarded-For` entry then becomes the client IP used for rate limits | `false` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth sign-in | empty (Google sign-in unavailable) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Gmail SMTP with an App Password | Gmail host, port `465` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | SMTP relay settings (or default sender address when using `BREVO_API_KEY`) | Gmail host, port `465` |
+| `WELCOME_EMAIL_FROM` | Optional sender address for welcome/approval/invite emails (defaults to `SMTP_FROM`) | empty |
+| `BREVO_API_KEY` | Brevo HTTP API key (`xkeysib-...`); takes precedence over SMTP when set | empty |
 
 Never commit real secrets. See [`docs/operations/deployment.md`](docs/operations/deployment.md) for the production list.
 
@@ -101,5 +102,4 @@ See [`docs/operations/docker.md`](docs/operations/docker.md) for local HTTPS tes
 - [Docker deployment](docs/operations/docker.md)
 - [Deployment and pilot record](docs/operations/deployment.md)
 - [Backup and restore runbook](docs/operations/backup-restore.md)
-- [Lab card reader setup](docs/operations/reader-setup.md)
 - [Member guide](docs/operations/member-guide.md)

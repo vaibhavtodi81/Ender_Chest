@@ -28,10 +28,13 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
       SMTP_PORT: ${SMTP_PORT:-465}
-      SMTP_USER: ${SMTP_USER:?set SMTP_USER in .env}
-      SMTP_PASS: ${SMTP_PASS:?set SMTP_PASS in .env}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:?set SMTP_FROM in .env}
+      WELCOME_EMAIL_FROM: ${WELCOME_EMAIL_FROM:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
     ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
       - "${HTTPS_PORT:-443}:443/udp"

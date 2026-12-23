@@ -10,14 +10,14 @@
 ## Browse and request equipment
 
 - Browse the catalog to see availability, storage type, and any component photos.
-- Open-shelf returnable equipment can be checked out at the authorized lab PC. A remote browser can prepare a basket, but cannot complete physical custody actions.
-- Locked equipment can be requested from your account. A request does not reserve stock and does not mean the item is handed over. An inventory manager records the handover at the lab PC.
-- Consumables are recorded when taken at the authorized lab PC. Quantities update the shared inventory.
+- Open-shelf returnable equipment can be checked out directly from your signed-in account.
+- Locked equipment can be requested from your account. A request does not reserve stock and does not mean the item is handed over. An inventory manager records the handover from their admin account.
+- Consumables are recorded when taken from your signed-in account. Quantities update the shared inventory.
 - If the site says you have an overdue loan, return it or contact an administrator. Administrators can review an exception and must record a reason when they override an overdue block.
 
-## At the lab PC
+## Signing in on a shared device
 
-Use the kiosk page on the browser authorized by the club. Identify yourself with your student ID or enrolled card, check the name shown on screen, and submit only the items physically taken or returned. Report working and damaged quantities accurately. The kiosk clears member details after inactivity; return to the kiosk when finished and do not leave the shared screen open.
+Sign in with your account (password, magic link, Google, or passkey), submit only the items physically taken or returned, report working and damaged quantities accurately, and sign out when finished on a shared computer.
 
 ## Report an issue and review activity
 
@@ -25,4 +25,4 @@ Use **Report an issue** to choose a component and describe the problem. Open you
 
 ## Help
 
-For an account, stock, or damaged-equipment issue, contact the club's named inventory administrator: **TBD by the club before launch**. Include the component name and approximate time of the issue. Do not email passwords, passkeys, card numbers, or sign-in links.
+For an account, stock, or damaged-equipment issue, contact the club's named inventory administrator: **TBD by the club before launch**. Include the component name and approximate time of the issue. Do not email passwords, passkeys, or sign-in links.

@@ -105,7 +105,7 @@ export function navigateForAccount(
       && !returnTo.startsWith('/auth/') && !returnTo.startsWith('/login')
       && (role === 'ADMIN'
         ? pathIsAdmin || returnTo === '/profile'
-        : memberId ? !pathIsAdmin && !returnTo.startsWith('/kiosk') : !pathIsAdmin && !pathNeedsMember && returnTo === '/profile')
+        : memberId ? !pathIsAdmin : !pathIsAdmin && !pathNeedsMember && returnTo === '/profile')
       ? returnTo
       : defaultPath
     navigate(safeReturn, { replace: true })
@@ -123,7 +123,7 @@ function returnRoute(state: unknown): string | undefined {
   return `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`
 }
 
-function oauthErrorMessage(code: string | null) {
+export function oauthErrorMessage(code: string | null) {
   switch (code) {
     case 'OAUTH_DENIED': return 'Google sign-in was cancelled. Try again or choose another sign-in method.'
     case 'EMAIL_UNVERIFIED': return 'Google did not verify this email address. Try another sign-in method.'
@@ -140,7 +140,7 @@ export function AuthShell({ eyebrow, title, intro, children }: { eyebrow: string
   return (
     <main className="auth-page">
       <a className="skip-link" href="#auth-content">Skip to main content</a>
-      <Link className="auth-brand" to="/"><span className="brand-mark" aria-hidden="true">N</span><span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span></Link>
+      <Link className="auth-brand" to="/"><img alt="NewtonBotics" className="brand-logo-img" src="/newtonbotics-logo.png" /></Link>
       <section className="auth-card" id="auth-content" tabIndex={-1}>
         <div className="eyebrow">{eyebrow}</div>
         <h1>{title}</h1>

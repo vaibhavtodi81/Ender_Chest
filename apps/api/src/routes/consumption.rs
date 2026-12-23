@@ -7,9 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::{
-    AppState, auth::kiosk::require_physical_custody_actor, error::AppError, services::consumption,
-};
+use crate::{AppState, error::AppError, routes::catalog, services::consumption};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,12 +26,12 @@ async fn record_consumption(
     headers: HeaderMap,
     body: Result<Json<ConsumptionInput>, JsonRejection>,
 ) -> Result<Response, AppError> {
-    let actor = require_physical_custody_actor(&headers, &state.pool, &state.redis).await?;
+    let member_id = catalog::require_member_id(&headers, &state.pool, &state.redis).await?;
     let Json(input) = body.map_err(|_| validation("Invalid consumption request"))?;
     let mut tx = state.pool.begin().await.map_err(db_error)?;
     let receipt = consumption::record_consumption(
         &mut tx,
-        actor.member_id,
+        member_id,
         input.component_id,
         input.quantity,
         &input.idempotency_key,

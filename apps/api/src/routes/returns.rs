@@ -11,7 +11,6 @@ use uuid::Uuid;
 use crate::{
     AppState,
     auth::{
-        kiosk::{require_kiosk_device, require_physical_custody_actor},
         rbac::{Role, require_role},
         sessions::require_auth,
     },
@@ -58,16 +57,12 @@ async fn record_open_return(
     headers: HeaderMap,
     body: Result<Json<ReturnSubmissionInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ReturnReceipt>), AppError> {
-    let actor = require_physical_custody_actor(&headers, &state.pool, &state.redis).await?;
+    let member_id = catalog::require_member_id(&headers, &state.pool, &state.redis).await?;
     let Json(input) = body.map_err(|_| validation("Invalid return request"))?;
     let mut tx = state.pool.begin().await.map_err(db_error)?;
-    let receipt = returns::record_open_return(
-        &mut tx,
-        actor.member_id,
-        input.lines,
-        &input.idempotency_key,
-    )
-    .await?;
+    let receipt =
+        returns::record_open_return(&mut tx, member_id, input.lines, &input.idempotency_key)
+            .await?;
     tx.commit().await.map_err(db_error)?;
     invalidate_caches(&state).await?;
     Ok((StatusCode::CREATED, Json(receipt)))
@@ -78,16 +73,12 @@ async fn submit_locked_return(
     headers: HeaderMap,
     body: Result<Json<ReturnSubmissionInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ReturnReceipt>), AppError> {
-    let actor = require_physical_custody_actor(&headers, &state.pool, &state.redis).await?;
+    let member_id = catalog::require_member_id(&headers, &state.pool, &state.redis).await?;
     let Json(input) = body.map_err(|_| validation("Invalid return request"))?;
     let mut tx = state.pool.begin().await.map_err(db_error)?;
-    let receipt = returns::submit_locked_return(
-        &mut tx,
-        actor.member_id,
-        input.lines,
-        &input.idempotency_key,
-    )
-    .await?;
+    let receipt =
+        returns::submit_locked_return(&mut tx, member_id, input.lines, &input.idempotency_key)
+            .await?;
     tx.commit().await.map_err(db_error)?;
     invalidate_caches(&state).await?;
     Ok((StatusCode::CREATED, Json(receipt)))
@@ -126,7 +117,6 @@ async fn accept_locked_return(
 ) -> Result<Json<ReturnEntryReceipt>, AppError> {
     let actor = require_auth(&headers, &state.pool, &state.redis).await?;
     require_role(&actor, Role::Admin)?;
-    require_kiosk_device(&headers, &state.pool).await?;
     let Json(input) = body.map_err(|_| validation("Invalid return acceptance"))?;
     let condition = ReturnCondition {
         working_quantity: input.working_quantity,

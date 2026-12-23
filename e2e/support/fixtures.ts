@@ -214,24 +214,6 @@ export async function componentBalance(componentId: string) {
   return result.rows[0] as { available: number; borrowed: number; damaged: number; other_unavailable: number; owned: number } | undefined
 }
 
-export async function authorizeKiosk(admin: SessionFixture) {
-  const label = `E2E Kiosk ${randomUUID().slice(0, 8)}`
-  const response = await fetch(`${baseURL}/api/admin/kiosk-devices`, {
-    method: 'POST',
-    headers: {
-      cookie: `nb_session=${admin.token}`,
-      'x-requested-with': 'fetch',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ label }),
-  })
-  if (!response.ok) throw new Error(`Kiosk authorization failed: ${response.status} ${await response.text()}`)
-  const cookie = response.headers.get('set-cookie')?.match(/nb_kiosk_device=([^;]+)/)?.[1]
-  const body = await response.json() as { id: string }
-  if (!cookie) throw new Error('Kiosk authorization did not return a device cookie')
-  return { id: body.id, label, token: cookie }
-}
-
 export async function cleanupFixture(options: {
   admin?: SessionFixture
   memberId?: string
@@ -239,11 +221,10 @@ export async function cleanupFixture(options: {
   componentId?: string
   checkoutId?: string
   checkoutItemId?: string
-  kioskDeviceId?: string
   componentIds?: string[]
 }) {
   await ensureRedis()
-  const { admin, memberId, categoryId, componentId, checkoutId, checkoutItemId, kioskDeviceId } = options
+  const { admin, memberId, categoryId, componentId, checkoutId, checkoutItemId } = options
   const componentIds = [...new Set([componentId, ...(options.componentIds ?? [])].filter((id): id is string => Boolean(id)))]
   const client = await pool.connect()
   try {
@@ -277,20 +258,17 @@ export async function cleanupFixture(options: {
     }
     if (categoryId) await client.query('DELETE FROM categories WHERE id = $1', [categoryId])
     if (memberId) {
-      await client.query('DELETE FROM cards WHERE member_id = $1', [memberId])
       await client.query('DELETE FROM user_accounts WHERE member_id = $1', [memberId])
       await client.query('DELETE FROM members WHERE id = $1', [memberId])
     }
     if (admin) {
-      await client.query('DELETE FROM audit_logs WHERE actor_id = $1 OR target = $2', [admin.id, `kiosk_devices:${kioskDeviceId ?? ''}`])
-      await client.query('DELETE FROM kiosk_devices WHERE authorized_by_admin_id = $1', [admin.id])
+      await client.query('DELETE FROM audit_logs WHERE actor_id = $1', [admin.id])
       await client.query('DELETE FROM idempotency_keys WHERE scope LIKE $1', [`ADMIN:${admin.id}:%`])
       await client.query('DELETE FROM user_accounts WHERE id = $1', [admin.id])
       const tokenHash = createHash('sha256').update(admin.token).digest('hex')
       await redis.del(`sess:${tokenHash}`)
       await redis.del(`user_sess:${admin.id}`)
     }
-    if (kioskDeviceId) await client.query('DELETE FROM kiosk_devices WHERE id = $1', [kioskDeviceId])
     await client.query('COMMIT')
     if (componentIds.length) {
       await redis.del('cache:catalog')

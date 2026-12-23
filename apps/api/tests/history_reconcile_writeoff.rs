@@ -32,18 +32,6 @@ async fn member_session(app: &common::TestApp, member: Uuid, email: &str) -> Str
     format!("nb_session={raw}")
 }
 
-async fn kiosk_member_cookie(app: &common::TestApp, admin: &str, member_cookie: &str) -> String {
-    let device = app
-        .post_with_cookie(
-            "/api/admin/kiosk-devices",
-            json!({ "label": format!("History kiosk {}", Uuid::new_v4()) }),
-            Some(admin),
-        )
-        .await;
-    assert_eq!(device.status(), StatusCode::CREATED);
-    format!("{member_cookie}; {}", device.cookie("nb_kiosk_device"))
-}
-
 async fn checkout_item(
     app: &common::TestApp,
     member: Uuid,
@@ -304,15 +292,14 @@ async fn a_return_and_writeoff_cannot_settle_the_same_unit_twice() {
     let member = app
         .seed_member("Mira", "NB-97", Some("mira@club.edu"))
         .await;
-    let remote = member_session(&app, member, "mira@club.edu").await;
-    let kiosk = kiosk_member_cookie(&app, &admin, &remote).await;
+    let member_sess = member_session(&app, member, "mira@club.edu").await;
     let category = app.seed_category("Motors").await;
     let component = app.seed_component_with_stock(category, "Servo", 1).await;
     let (_, item_id) = checkout_item(&app, member, component, 1, false).await;
     let return_request = app.post_with_cookie(
         "/api/returns",
         json!({ "lines": [{ "checkoutItemId": item_id, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "race-return" }),
-        Some(&kiosk),
+        Some(&member_sess),
     );
     let writeoff_path = format!("/api/admin/checkouts/{item_id}/write-off");
     let writeoff_request = app.post_with_cookie(
@@ -348,8 +335,7 @@ async fn pending_locked_return_quantity_cannot_be_written_off() {
     let member = app
         .seed_member("Ravi", "NB-98", Some("ravi@club.edu"))
         .await;
-    let remote = member_session(&app, member, "ravi@club.edu").await;
-    let kiosk = kiosk_member_cookie(&app, &admin, &remote).await;
+    let member_sess = member_session(&app, member, "ravi@club.edu").await;
     let category = app.seed_category("Enclosures").await;
     let component = app
         .seed_component(category, "Sensor case", "RETURNABLE", "LOCKED", 1, None)
@@ -374,7 +360,7 @@ async fn pending_locked_return_quantity_cannot_be_written_off() {
         .post_with_cookie(
             "/api/returns/locked",
             json!({ "lines": [{ "checkoutItemId": item_id, "workingQuantity": 1, "damagedQuantity": 0 }], "idempotencyKey": "locked-return-pending" }),
-            Some(&kiosk),
+            Some(&member_sess),
         )
         .await;
     assert_eq!(

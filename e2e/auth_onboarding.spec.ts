@@ -3,7 +3,6 @@ import {
   cleanupAccount,
   cleanupFixture,
   createSession,
-  authorizeKiosk,
   seedEmailVerificationAccount,
   installSession,
   linkAccountToMember,
@@ -156,13 +155,12 @@ test('Google OAuth failures return to the sign-in page with a readable message',
   await expect(page.getByRole('alert')).toContainText('Google sign-in was cancelled')
 })
 
-test('remote member can view the portal while physical checkout stays kiosk-only', async ({ page }) => {
-  const seededMember = await seedMember('E2E Remote')
+test('member can request locked items and admin can confirm handover from any signed-in browser', async ({ page }) => {
+  const seededMember = await seedMember('E2E Member')
   const memberId = seededMember.memberId
   const member = await createSession('MEMBER', 'ACTIVE', memberId)
   const admin = await createSession('ADMIN')
   const catalog = await seedKioskCatalog()
-  let kioskDeviceId: string | undefined
 
   try {
     await installSession(page, member)
@@ -187,31 +185,8 @@ test('remote member can view the portal while physical checkout stays kiosk-only
     await expect(page.getByRole('heading', { name: 'Your lab activity' })).toBeVisible()
     await expect(page.getByText(catalog.lockedComponentName, { exact: true })).toBeVisible()
     await expect(page.getByText('The alignment marks are difficult to read.')).toBeVisible()
-    const response = await page.request.post('/api/checkouts', {
-      headers: { 'x-requested-with': 'fetch' },
-      data: { lines: [], idempotencyKey: crypto.randomUUID() },
-    })
-    expect(response.status()).toBe(403)
-    await expect(response.json()).resolves.toMatchObject({ error: { code: 'KIOSK_REQUIRED' } })
 
-    const remoteAdminHeaders = { cookie: `nb_session=${admin.token}`, 'x-requested-with': 'fetch', 'content-type': 'application/json' }
-    const remoteHandover = await page.request.post(`/api/admin/requests/${crypto.randomUUID()}/confirm`, {
-      headers: remoteAdminHeaders,
-      data: {},
-    })
-    expect(remoteHandover.status()).toBe(403)
-    await expect(remoteHandover.json()).resolves.toMatchObject({ error: { code: 'KIOSK_REQUIRED' } })
-    const remoteLockedAccept = await page.request.post(`/api/admin/returns/${crypto.randomUUID()}/accept`, {
-      headers: remoteAdminHeaders,
-      data: {},
-    })
-    expect(remoteLockedAccept.status()).toBe(403)
-    await expect(remoteLockedAccept.json()).resolves.toMatchObject({ error: { code: 'KIOSK_REQUIRED' } })
-
-    const kioskDevice = await authorizeKiosk(admin)
-    kioskDeviceId = kioskDevice.id
     await installSession(page, admin)
-    await page.context().addCookies([{ name: 'nb_kiosk_device', value: kioskDevice.token, url: process.env.E2E_BASE_URL ?? 'http://localhost:3110', httpOnly: true, sameSite: 'Strict' }])
     await page.goto('/admin/requests')
     const requestCard = page.locator('.return-line-card').filter({ hasText: catalog.lockedComponentName })
     await expect(requestCard).toBeVisible()
@@ -221,6 +196,6 @@ test('remote member can view the portal while physical checkout stays kiosk-only
     await expect(page.getByRole('status')).toContainText('was handed over under checkout')
   } finally {
     await cleanupAccount(member)
-    await cleanupFixture({ memberId, admin, categoryId: catalog.categoryId, kioskDeviceId, componentIds: [catalog.openComponentId, catalog.consumableComponentId, catalog.lockedComponentId] })
+    await cleanupFixture({ memberId, admin, categoryId: catalog.categoryId, componentIds: [catalog.openComponentId, catalog.consumableComponentId, catalog.lockedComponentId] })
   }
 })

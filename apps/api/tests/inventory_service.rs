@@ -5,7 +5,7 @@ use serde_json::json;
 #[tokio::test]
 async fn user_role_is_denied_admin_routes_and_receive_adjust_preserve_history_and_invariants() {
     let app = common::spawn_test_app().await;
-    let user_cookie = app.login_user_with_role("USER").await;
+    let user_cookie = app.login_user_with_role("MEMBER").await;
     let member_cookie = app.login_user_with_role("MEMBER").await;
     assert_eq!(
         app.get_with_cookie("/api/admin/components", &user_cookie)

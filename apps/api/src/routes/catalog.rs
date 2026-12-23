@@ -13,11 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
-    auth::{
-        kiosk::{cookie_token, kiosk_timeout, require_kiosk_device},
-        sessions::{require_active_auth, require_auth},
-        tokens::hash_token,
-    },
+    auth::sessions::{require_active_auth, require_auth},
     error::AppError,
 };
 
@@ -408,34 +404,6 @@ pub(crate) async fn require_member_id(
     pool: &PgPool,
     redis: &crate::cache::RedisStore,
 ) -> Result<Uuid, AppError> {
-    if let Some(raw_kiosk_token) = cookie_token(headers, "nb_kiosk") {
-        match require_kiosk_device(headers, pool).await {
-            Ok(device) => {
-                let kiosk = redis
-                    .get_kiosk_session(&hash_token(&raw_kiosk_token))
-                    .await
-                    .map_err(|_| AppError::unavailable("Kiosk session store is unavailable"))?;
-                if let Some(kiosk) = kiosk.filter(|session| session.device_id == device.device_id) {
-                    if is_active_member(pool, kiosk.member_id).await? {
-                        let timeout = kiosk_timeout(pool).await?;
-                        redis
-                            .put_kiosk_session(
-                                &hash_token(&raw_kiosk_token),
-                                kiosk.clone(),
-                                timeout,
-                            )
-                            .await
-                            .map_err(|_| {
-                                AppError::unavailable("Kiosk session store is unavailable")
-                            })?;
-                        return Ok(kiosk.member_id);
-                    }
-                }
-            }
-            Err(error) if error.code == "KIOSK_REQUIRED" => {}
-            Err(error) => return Err(error),
-        }
-    }
     let actor = require_auth(headers, pool, redis).await?;
     require_active_auth(&actor)?;
     let member_id = actor.member_id.ok_or_else(unauthenticated)?;

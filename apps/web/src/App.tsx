@@ -1,8 +1,6 @@
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { lazy, Suspense } from 'react'
-import { getKioskMember, getKioskTimeoutSeconds } from './pages/kiosk/session'
 import { BasketProvider } from './context/BasketContext'
-import { KioskPrivacyBoundary } from './pages/kiosk/KioskPrivacyBoundary'
 import { RequireAccount } from './components/RequireAccount'
 
 const Login = lazy(() => import('./pages/auth/Login'))
@@ -18,8 +16,6 @@ const Overview = lazy(() => import('./pages/admin/Overview'))
 const Inventory = lazy(() => import('./pages/admin/Inventory'))
 const Settings = lazy(() => import('./pages/admin/Settings'))
 const Members = lazy(() => import('./pages/admin/Members'))
-const KioskWelcome = lazy(() => import('./pages/kiosk/KioskWelcome'))
-const KioskHome = lazy(() => import('./pages/kiosk/KioskHome').then((module) => ({ default: module.KioskHome })))
 const Browse = lazy(() => import('./pages/member/Browse'))
 const MemberPortal = lazy(() => import('./pages/member/MemberPortal'))
 const Review = lazy(() => import('./pages/member/Review'))
@@ -35,14 +31,6 @@ const Overdue = lazy(() => import('./pages/admin/Overdue'))
 const LazyAdminLayout = lazy(() => import('./layouts/AdminLayout').then((module) => ({ default: module.AdminLayout })))
 const LazyMemberLayout = lazy(() => import('./layouts/MemberLayout').then((module) => ({ default: module.MemberLayout })))
 
-function KioskHomeRoute() {
-  const location = useLocation()
-  const state = location.state as { timeoutSeconds?: number } | null
-  const member = getKioskMember()
-  if (!member) return <Navigate replace to="/kiosk" />
-  return <KioskHome initialMember={member} timeoutSeconds={state?.timeoutSeconds ?? getKioskTimeoutSeconds()} />
-}
-
 function Home() {
   return (
     <main className="home-shell" id="main-content">
@@ -50,8 +38,7 @@ function Home() {
       <div className="home-frame">
         <header className="home-header">
           <Link className="home-brand" to="/">
-            <span className="brand-mark" aria-hidden="true">N</span>
-            <span>NewtonBotics<span className="brand-subtitle">LAB INVENTORY</span></span>
+            <img alt="NewtonBotics" className="brand-logo-img" src="/newtonbotics-logo.png" />
           </Link>
           <nav aria-label="Main navigation" className="home-nav">
             <a href="#how-it-works">How it works</a>
@@ -69,7 +56,7 @@ function Home() {
               <Link className="primary-button home-primary" to="/login">Sign in to workspace <span aria-hidden="true">↗</span></Link>
               <Link className="home-secondary" to="/register">Request membership <span aria-hidden="true">→</span></Link>
             </div>
-            <p className="home-footnote"><span aria-hidden="true">↳</span> Physical checkouts and returns happen at the lab kiosk.</p>
+            <p className="home-footnote"><span aria-hidden="true">↳</span> Sign in with your account to check out parts, request locked items, and record returns.</p>
           </div>
           <figure className="home-artwork" aria-labelledby="artwork-caption">
             <div className="artwork-topline"><span>NEWTONBOTICS / 01</span><span>WORKSHOP SYSTEM</span></div>
@@ -104,7 +91,7 @@ function Home() {
           <ol className="workflow-steps">
             <li><span className="workflow-number">01</span><div><h3>Find what you need</h3><p>Search by name, category, storage, or item type.</p></div><span className="workflow-arrow" aria-hidden="true">↗</span></li>
             <li><span className="workflow-number">02</span><div><h3>Request or check out</h3><p>Prepare a basket online. Locked items are handed over by a lab manager.</p></div><span className="workflow-arrow" aria-hidden="true">↗</span></li>
-            <li><span className="workflow-number">03</span><div><h3>Return with confidence</h3><p>Record condition at the kiosk so shared stock stays accurate.</p></div><span className="workflow-arrow" aria-hidden="true">↗</span></li>
+            <li><span className="workflow-number">03</span><div><h3>Return with confidence</h3><p>Record condition when returning items so shared stock stays accurate.</p></div><span className="workflow-arrow" aria-hidden="true">↗</span></li>
           </ol>
         </section>
 
@@ -133,7 +120,7 @@ function RouteLoading() {
 }
 
 export default function App() {
-  return <BasketProvider><KioskPrivacyBoundary /><Suspense fallback={<RouteLoading />}><Routes>
+  return <BasketProvider><Suspense fallback={<RouteLoading />}><Routes>
     <Route path="/" element={<Home />} />
     <Route path="/login" element={<Login />} />
     <Route path="/register" element={<Register />} />
@@ -150,8 +137,8 @@ export default function App() {
       <Route path="/requests" element={<Requests />} />
       <Route path="/issues" element={<ReportIssue />} />
     </Route>
-    <Route path="/kiosk" element={<KioskWelcome />} />
-    <Route path="/kiosk/home" element={<KioskHomeRoute />} />
+    <Route path="/kiosk" element={<Navigate replace to="/login" />} />
+    <Route path="/kiosk/home" element={<Navigate replace to="/login" />} />
     <Route path="/onboarding" element={<RequireAccount access="onboarding"><Onboarding /></RequireAccount>} />
     <Route path="/pending" element={<RequireAccount access="pending"><PendingApproval /></RequireAccount>} />
     <Route path="/admin" element={<RequireAccount access="admin"><LazyAdminLayout /></RequireAccount>}>

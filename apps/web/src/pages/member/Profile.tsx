@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { apiFetch, ApiError } from '../../api'
 import { unwrapPublicKeyOptions } from '../../auth/webauthn'
 import { AuthShell } from '../auth/Login'
+
+type SessionInfo = {
+  id: string
+  device: string
+  userAgent: string
+  ip: string
+  createdAt: string
+  lastSeenAt: string
+  current: boolean
+}
 
 type ProfileData = {
   user: { name: string; email: string; role: string; accountStatus: string }
@@ -12,7 +22,9 @@ type ProfileData = {
 }
 
 export default function Profile() {
+  const navigate = useNavigate()
   const [profile, setProfile] = useState<ProfileData | null>(null)
+  const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -23,8 +35,12 @@ export default function Profile() {
 
   const loadProfile = useCallback(async () => {
     try {
-      const result = await apiFetch<ProfileData>('/auth/me')
+      const [result, sessionList] = await Promise.all([
+        apiFetch<ProfileData>('/auth/me'),
+        apiFetch<{ sessions: SessionInfo[] }>('/auth/sessions'),
+      ])
       setProfile(result)
+      setSessions(sessionList.sessions)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not load your profile.')
     }
@@ -85,6 +101,36 @@ export default function Profile() {
     }
   }
 
+  async function revokeSession(session: SessionInfo) {
+    setError('')
+    setNotice('')
+    try {
+      const result = await apiFetch<{ ok: boolean; revokedCurrent: boolean }>(`/auth/sessions/${encodeURIComponent(session.id)}`, {
+        method: 'DELETE',
+      })
+      if (result.revokedCurrent) {
+        navigate('/login', { replace: true })
+        return
+      }
+      setNotice(`Signed out of ${session.device}.`)
+      await loadProfile()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not sign out of that device.')
+    }
+  }
+
+  async function revokeOtherSessions() {
+    setError('')
+    setNotice('')
+    try {
+      await apiFetch('/auth/sessions/revoke-others', { method: 'POST', body: '{}' })
+      setNotice('Signed out of all other devices.')
+      await loadProfile()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not sign out of other devices.')
+    }
+  }
+
   async function changePassword(event: FormEvent) {
     event.preventDefault()
     setError('')
@@ -131,6 +177,30 @@ export default function Profile() {
                   <button className="text-button" type="button" onClick={() => void removePasskey(passkey.id)}>Remove</button>
                 </div>
               </>}
+            </li>)}
+          </ul>}
+        </section>
+        <section className="profile-passkeys" aria-labelledby="sessions-heading">
+          <div className="profile-section-heading">
+            <div><div className="eyebrow">WHERE YOU ARE SIGNED IN</div><h2 id="sessions-heading">Active sessions</h2></div>
+            {sessions.some((s) => !s.current) && (
+              <button className="quiet-button compact-button" type="button" onClick={() => void revokeOtherSessions()}>
+                Sign out other devices
+              </button>
+            )}
+          </div>
+          {sessions.length === 0 ? <p className="dim">No active sessions found.</p> : <ul className="passkey-list">
+            {sessions.map((session) => <li key={session.id}>
+              <div>
+                <span><strong>{session.device}</strong>{session.current ? ' · This device' : ''}</span>
+                <div className="dim">
+                  {session.ip && session.ip !== 'unknown' ? `${session.ip} · ` : ''}
+                  Last active {new Date(session.lastSeenAt).toLocaleString()}
+                </div>
+              </div>
+              <button className="text-button" type="button" onClick={() => void revokeSession(session)}>
+                {session.current ? 'Sign out' : 'Log out'}
+              </button>
             </li>)}
           </ul>}
         </section>

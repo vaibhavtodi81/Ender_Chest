@@ -1,4 +1,4 @@
-# NewtonBotics Lab Inventory
+# Ender_Chest
 
 Inventory and loan system for the NewtonBotics robotics lab. It is a React web app backed by a Rust (Axum) API, PostgreSQL, and Redis.
 

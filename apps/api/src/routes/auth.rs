@@ -1310,7 +1310,7 @@ fn queue_token_email(
         html: crate::email_templates::render_email_html(
             "ACCOUNT SECURITY",
             subject,
-            "<p style=\"margin:0;\">Use the button below to continue to your NewtonBotics Lab Inventory account.</p>",
+            "<p style=\"margin:0;\">Use the button below to continue to your Ender_Chest (NewtonBotics) account.</p>",
             Some((action, &link)),
             "This link expires in 15 minutes. If you did not request it, you can safely ignore this email.",
         ),

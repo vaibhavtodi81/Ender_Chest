@@ -1,5 +1,5 @@
 {
-  "name": "newtonbotics-inventory",
+  "name": "ender_chest",
   "private": true,
   "workspaces": ["apps/web", "e2e"],
   "scripts": {

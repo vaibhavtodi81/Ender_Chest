@@ -519,9 +519,9 @@ async fn test_email(
             html: crate::email_templates::render_email_html(
                 "SYSTEM CHECK",
                 "Email delivery is working",
-                "<p style=\"margin:0;\">Your NewtonBotics Lab Inventory email delivery is configured and working properly.</p>",
+                "<p style=\"margin:0;\">Your Ender_Chest email delivery is configured and working properly.</p>",
                 None,
-                "Sent from NewtonBotics Lab Inventory Settings.",
+                "Sent from Ender_Chest Settings.",
             ),
         })
         .await
@@ -581,7 +581,7 @@ async fn send_invite(state: &AppState, email: &str, raw_token: &str) -> bool {
             html: crate::email_templates::render_email_html(
                 "LAB INVITATION",
                 "You're invited to NewtonBotics",
-                "<p style=\"margin:0;\">An administrator invited you to NewtonBotics Lab Inventory. Set your password below to activate your account.</p>",
+                "<p style=\"margin:0;\">An administrator invited you to Ender_Chest (NewtonBotics Lab Inventory). Set your password below to activate your account.</p>",
                 Some(("Set your password", &link)),
                 "This invitation link is single-use and expires in 24 hours.",
             ),

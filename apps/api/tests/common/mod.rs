@@ -152,6 +152,8 @@ async fn spawn_test_app_inner(
         smtp_from: String::new(),
         welcome_email_from: String::new(),
         brevo_api_key: String::new(),
+        bootstrap_admin_email: String::new(),
+        bootstrap_admin_name: "Lab Admin".into(),
     };
     tweak(&mut config);
     let router = build_router(AppState {

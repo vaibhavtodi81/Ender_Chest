@@ -21,6 +21,8 @@ pub struct Config {
     pub smtp_from: String,
     pub welcome_email_from: String,
     pub brevo_api_key: String,
+    pub bootstrap_admin_email: String,
+    pub bootstrap_admin_name: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -83,6 +85,11 @@ impl Config {
             smtp_from: env::var("SMTP_FROM").unwrap_or_default(),
             welcome_email_from: env::var("WELCOME_EMAIL_FROM").unwrap_or_default(),
             brevo_api_key: env::var("BREVO_API_KEY").unwrap_or_default(),
+            bootstrap_admin_email: env::var("BOOTSTRAP_ADMIN_EMAIL").unwrap_or_default(),
+            bootstrap_admin_name: env::var("BOOTSTRAP_ADMIN_NAME")
+                .ok()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| "Lab Admin".into()),
         })
     }
 

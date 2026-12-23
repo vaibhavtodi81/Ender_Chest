@@ -4,7 +4,7 @@ use newtonbotics_api::{
     build_router,
     cache::RedisStore,
     config::Config,
-    db::init_pool,
+    db::{init_pool, upsert_admin_account},
     mailer::create_mailer,
 };
 use redis::Client;
@@ -21,6 +21,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let config = Config::from_env()?;
     let pool = init_pool(&config.database_url).await?;
+    if !config.bootstrap_admin_email.trim().is_empty() {
+        let (id, email) = upsert_admin_account(
+            &pool,
+            &config.bootstrap_admin_email,
+            &config.bootstrap_admin_name,
+        )
+        .await?;
+        tracing::info!(%email, %id, "Bootstrapped admin account");
+    }
     let manager = Client::open(config.redis_url.as_str())?
         .get_connection_manager()
         .await?;
